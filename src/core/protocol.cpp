@@ -1,0 +1,85 @@
+#include "core/protocol.h"
+
+namespace hord {
+namespace {
+
+void put32(std::string& out, uint32_t value) {
+  for (int shift = 0; shift < 32; shift += 8) out.push_back(static_cast<char>(value >> shift));
+}
+
+uint32_t take32(std::string_view& in) {
+  uint32_t value = 0;
+  for (int i = 0; i < 4; ++i) value |= static_cast<uint32_t>(static_cast<uint8_t>(in[i])) << (8 * i);
+  in.remove_prefix(4);
+  return value;
+}
+
+}  // namespace
+
+void appendFrame(std::string& out, Frame type, std::string_view body) {
+  put32(out, static_cast<uint32_t>(body.size()));
+  out.push_back(static_cast<char>(type));
+  out.append(body);
+}
+
+std::string encodeSize(const Size& size) {
+  std::string out;
+  put32(out, size.columns);
+  put32(out, size.rows);
+  put32(out, size.cellWidth);
+  put32(out, size.cellHeight);
+  return out;
+}
+
+bool decodeSize(std::string_view body, Size& size) {
+  if (body.size() != 16) return false;
+  const uint32_t columns = take32(body), rows = take32(body);
+  if (columns == 0 || rows == 0 || columns > UINT16_MAX || rows > UINT16_MAX) return false;
+  size = {static_cast<uint16_t>(columns), static_cast<uint16_t>(rows), take32(body), 0};
+  size.cellHeight = take32(body);
+  return true;
+}
+
+std::string encodeState(const Terminal& terminal) {
+  const auto marks = terminal.savedMarks();
+  const auto snapshot = terminal.snapshot();
+  std::string out;
+  put32(out, static_cast<uint32_t>(marks.size()));
+  for (const auto& mark : marks) {
+    put32(out, mark.row);
+    put32(out, mark.column);
+  }
+  out.append(reinterpret_cast<const char*>(snapshot.data()), snapshot.size());
+  return out;
+}
+
+std::unique_ptr<Terminal> decodeState(std::string_view body) {
+  if (body.size() < 4) return nullptr;
+  const uint32_t count = take32(body);
+  if (body.size() / 8 < count) return nullptr;
+  std::vector<SavedMark> marks;
+  marks.reserve(count);
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint32_t row = take32(body);
+    marks.push_back({row, static_cast<uint16_t>(take32(body))});
+  }
+  return std::make_unique<Terminal>(
+      std::span(reinterpret_cast<const uint8_t*>(body.data()), body.size()), marks);
+}
+
+bool FrameReader::feed(std::string_view bytes, const std::function<void(Frame, std::string_view)>& handle) {
+  pending_.append(bytes);
+  std::string_view rest = pending_;
+  while (rest.size() >= 5) {
+    std::string_view header = rest;
+    const uint32_t length = take32(header);
+    if (length > kMaxFrame) return false;
+    if (header.size() - 1 < length) break;
+    handle(static_cast<Frame>(header.front()), header.substr(1, length));
+    rest = header.substr(1 + length);
+  }
+  pending_.erase(0, pending_.size() - rest.size());
+  return true;
+}
+
+}  // namespace hord

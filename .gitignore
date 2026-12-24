@@ -1,0 +1,4 @@
+.deps/
+.impeccable/
+.claude/
+build*/
