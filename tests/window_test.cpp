@@ -102,7 +102,7 @@ class WindowTest : public QObject {
     qputenv("SHELL", (bin + "/shell").toUtf8());
     writeFile(bin + "/ansible-inventory",
               R"json(#!/bin/sh
-sleep 0.3
+while [ -e "$HOME/wait" ]; do sleep 0.02; done
 echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
 )json", true);
     writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"]})");
@@ -172,6 +172,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
   }
 
   void opensHostsAndTools() {
+    writeFile(home_.path() + "/wait", {});
     QDir().mkpath(home_.path() + "/.ssh");
     writeFile(home_.path() + "/.ssh/config", "Host web1 web2\n  User root\nHost staging-web\nHost *.example.com !bad\n");
     App app;
@@ -180,6 +181,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.switcher.rowCount(), 3);
     app.key(Qt::Key_Down);
     app.key(Qt::Key_Up);
+    QFile::remove(home_.path() + "/wait");
     QTRY_COMPARE(app.switcher.rowCount(), 5);
     app.key(Qt::Key_Return);
     QTRY_VERIFY(app.atPrompt());
