@@ -1,0 +1,27 @@
+{
+  "command": {
+    "k": "previous-command",
+    "j": "next-command",
+    "K": "extend-previous",
+    "J": "extend-next",
+    "v": "extend",
+    "y": "copy",
+    "Y": "copy-with-command",
+    "p": "paste",
+    "g g": "first-command",
+    "G": "last-command",
+    "Ctrl+U": "half-page-up",
+    "Ctrl+D": "half-page-down",
+    "Ctrl+B": "page-up",
+    "Ctrl+F": "page-down",
+    "h": "previous-terminal",
+    "l": "next-terminal",
+    "H": "previous-project",
+    "L": "next-project",
+    "/": "commands",
+    ":": "search",
+    "i": "terminal-mode",
+    "a": "terminal-mode",
+    "q": "terminal-mode"
+  }
+}

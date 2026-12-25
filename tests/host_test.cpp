@@ -44,7 +44,6 @@ class Window {
   }
 
   void type(std::string_view keys) {
-    terminal->noteInput(keys);
     send(Frame::Input, keys);
   }
 
@@ -53,7 +52,7 @@ class Window {
     type(command);
     EXPECT_EQ(waitFor([&] { return cursorColumn() == 5 + command.size(); }), true);
     type("\r");
-    EXPECT_EQ(waitFor([&] { return terminal->commands().size() == before + 1 && cursorColumn() == 5; }), true);
+    EXPECT_EQ(waitFor([&] { return terminal->commands().size() == before + 1 && !terminal->busy() && cursorColumn() == 5; }), true);
   }
 
   uint16_t cursorColumn() const {
@@ -77,6 +76,7 @@ class Window {
       reader_.feed({buffer, static_cast<size_t>(n)}, [&](Frame type, std::string_view body) {
         if (type == Frame::State) terminal = decodeState(body);
         if (type == Frame::Output) terminal->write({reinterpret_cast<const uint8_t*>(body.data()), body.size()});
+        if (type == Frame::Input) terminal->noteInput(body);
         if (type == Frame::Exit) exitCode = static_cast<uint8_t>(body.front());
       });
     }

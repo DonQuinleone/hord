@@ -1,0 +1,456 @@
+#include <QClipboard>
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QTest>
+
+#include "app/hosts.h"
+#include "app/keymap.h"
+#include "app/settings.h"
+#include "app/switcher.h"
+#include "app/terminalview.h"
+#include "app/workspace.h"
+#include "core/png.h"
+
+#ifdef Q_OS_MACOS
+constexpr auto kMod = Qt::ControlModifier;
+constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier;
+constexpr auto kCtrl = Qt::MetaModifier;
+#else
+constexpr auto kMod = Qt::ControlModifier | Qt::ShiftModifier;
+constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier;
+constexpr auto kCtrl = Qt::ControlModifier;
+#endif
+
+namespace {
+
+void writeFile(const QString& path, const QByteArray& text, bool program = false) {
+  QFile file(path);
+  QVERIFY(file.open(QIODevice::WriteOnly));
+  file.write(text);
+  if (program) file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+}
+
+// The whole app, as main() puts it together.
+struct App {
+  App() {
+    engine.setInitialProperties({{"settings", QVariant::fromValue(&settings)},
+                                 {"workspace", QVariant::fromValue(&workspace)},
+                                 {"switcher", QVariant::fromValue(&switcher)}});
+    engine.loadFromModule("Hord", "Main");
+    window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+    if (!window) return;
+    window->resize(1200, 760);
+    view = window->findChild<TerminalView*>("terminal");
+    window->requestActivate();
+  }
+  void key(Qt::Key key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, key, modifiers); }
+  void type(const QString& text) {
+    for (const QChar c : text) QTest::keyClick(window, c.toLatin1());
+  }
+  hord::Terminal* terminal() const { return workspace.current() ? workspace.current()->terminal() : nullptr; }
+  bool atPrompt() const { return terminal() && !terminal()->busy() && cursor() == 5; }
+  int cursor() const {
+    uint16_t x = 0;
+    ghostty_terminal_get(terminal()->handle(), GHOSTTY_TERMINAL_DATA_CURSOR_X, &x);
+    return x;
+  }
+  void run(const QString& command) {
+    const auto before = terminal()->commandCount();
+    type(command);
+    key(Qt::Key_Return);
+    QTRY_VERIFY(terminal()->commandCount() == before + 1 && atPrompt());
+  }
+  void find(const QString& text) {
+    key(Qt::Key_K, kMod);
+    type(text);
+  }
+  QString message() const { return window->findChild<QObject*>("status")->property("message").toString(); }
+  void shot(const QString& name) {
+    const auto directory = qEnvironmentVariable("HORD_SHOTS");
+    if (!directory.isEmpty()) window->grabWindow().save(directory + "/" + name + ".png");
+  }
+
+  Settings settings;
+  Workspace workspace{&settings};
+  Switcher switcher{&workspace, &settings};
+  QQmlApplicationEngine engine;
+  QQuickWindow* window = nullptr;
+  TerminalView* view = nullptr;
+};
+
+}  // namespace
+
+class WindowTest : public QObject {
+  Q_OBJECT
+
+  QTemporaryDir home_;
+
+ private slots:
+  void init() {
+    QVERIFY(home_.isValid());
+    QDir(home_.path()).removeRecursively();
+    QDir().mkpath(home_.path() + "/bin");
+    qputenv("HORD_HOME", home_.path().toUtf8());
+    qputenv("HOME", home_.path().toUtf8());
+    const auto bin = home_.path() + "/bin";
+    qputenv("PATH", bin.toUtf8() + ":/usr/bin:/bin");
+    writeFile(bin + "/shell", "#!/bin/sh\nif [ \"$2\" = -i ]; then exec /bin/sh -c \"$4\"; fi\nPS1='far> ' exec /bin/sh\n", true);
+    writeFile(bin + "/ssh", "#!/bin/sh\necho \"connected with $*\"\nPS1='far> ' exec /bin/sh\n", true);
+    writeFile(bin + "/claude", "#!/bin/sh\nprintf 'Working\\r\\n'; read -r line; sleep 0.3; printf '\\a> '; read -r line\n", true);
+    qputenv("SHELL", (bin + "/shell").toUtf8());
+    writeFile(bin + "/ansible-inventory",
+              R"json(#!/bin/sh
+sleep 0.3
+echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
+)json", true);
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"]})");
+  }
+
+  void jumpsAndCopies() {
+    App app;
+    QVERIFY(app.view);
+    QTRY_VERIFY(app.atPrompt());
+    app.run("echo one");
+    app.run("printf 'a\\nb\\nc\\n'");
+    app.run("true");
+
+    app.key(Qt::Key_Up, kMod);
+    app.key(Qt::Key_Up, kMod);
+    QCOMPARE(app.view->first(), 1);
+    app.key(Qt::Key_C, kMod);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "a\nb\nc");
+    QCOMPARE(app.message(), "3 lines copied");
+
+    app.key(Qt::Key_Up, kModShift);
+    QCOMPARE(app.view->first(), 0);
+    QCOMPARE(app.view->last(), 1);
+    app.key(Qt::Key_C, kMod);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "far> echo one\none\nfar> printf 'a\\nb\\nc\\n'\na\nb\nc");
+
+    // Typing goes back to the prompt.
+    app.type("x");
+    QCOMPARE(app.view->first(), -1);
+    app.settings.setTheme("light");
+    app.key(Qt::Key_Up, kMod);
+    app.key(Qt::Key_Up, kMod);
+  }
+
+  void hasVimKeys() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.settings.setKeymapName("vim");
+    app.run("echo one");
+    app.run("echo two");
+    app.run("echo three");
+    app.key(Qt::Key_Space, kCtrl | Qt::ShiftModifier);
+    QVERIFY(app.view->commandMode());
+    app.type("k");
+    QCOMPARE(app.view->first(), 1);
+    app.type("gg");
+    QCOMPARE(app.view->first(), 0);
+    app.type("vj");
+    QCOMPARE(app.view->last(), 1);
+    app.type("y");
+    QCOMPARE(QGuiApplication::clipboard()->text(), "far> echo one\none\nfar> echo two\ntwo");
+    QVERIFY(!app.view->commandMode());
+    // None of that reached the shell.
+    QCOMPARE(app.cursor(), 5);
+  }
+
+  void choosesFromTheCommandList() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.run("echo one");
+    app.run("echo two");
+    app.key(Qt::Key_J, kMod);
+    app.type("one");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.view->first(), 0);
+    QVERIFY(app.view->hasActiveFocus());
+  }
+
+  void opensHostsAndTools() {
+    QDir().mkpath(home_.path() + "/.ssh");
+    writeFile(home_.path() + "/.ssh/config", "Host web1 web2\n  User root\nHost staging-web\nHost *.example.com !bad\n");
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.find("web");
+    QCOMPARE(app.switcher.rowCount(), 3);
+    app.key(Qt::Key_Down);
+    app.key(Qt::Key_Up);
+    QTRY_COMPARE(app.switcher.rowCount(), 5);
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.workspace.current()->name(), "web1");
+    app.run("hostname >/dev/null; echo ok");
+    QCOMPARE(app.terminal()->output(0), "ok");
+    QTRY_COMPARE(app.workspace.hosts().all().value(0), (RemoteHost{"web2.example.com", "Ansible · webservers", "web2.example.com"}));
+
+    QTRY_COMPARE(app.workspace.tools().size(), 1);
+    app.find("claude");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.workspace.current()->icon(), "claude");
+    auto* tool = app.workspace.current();
+    QTRY_VERIFY(tool->terminal());
+    app.key(Qt::Key_Return);
+    app.workspace.selectTerminal(1);
+    QTRY_COMPARE(tool->state(), "Waiting");
+    app.workspace.selectTerminal(3);
+    QCOMPARE(tool->state(), "Waiting");
+    app.type("y");
+    QCOMPARE(tool->state(), "");
+  }
+
+  void organisesProjects() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_N, kMod);
+    app.type("Web servers");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.workspace.projectName(), "Web servers");
+    QCOMPARE(app.workspace.projectColour(), 1);
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_R, kMod);
+    app.type("logs");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.workspace.current()->name(), "logs");
+    QCOMPARE(app.workspace.rowCount(), 4);
+    app.key(Qt::Key_W, kMod);
+    QVERIFY(!app.workspace.current());
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(app.workspace.projectName(), "Home");
+  }
+
+  void keepsTerminalsRunning() {
+    QByteArray id;
+    {
+      App app;
+      app.settings.setKeepRunning(true);
+      QTRY_VERIFY(app.atPrompt());
+      app.run("kept=yes; echo before");
+      QTest::qWait(50);
+    }
+    {
+      App app;
+      QTRY_VERIFY(app.terminal() && app.terminal()->commandCount() == 1);
+      QCOMPARE(app.terminal()->output(0), "before");
+      app.run("echo $kept");
+      QCOMPARE(app.terminal()->output(1), "yes");
+      app.settings.setKeepRunning(false);
+      QTest::qWait(50);
+    }
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.terminal()->commandCount(), size_t(0));
+  }
+
+  void endsKeptTerminalsNobodyOpened() {
+    const auto running = [this] { return QDir(home_.path() + "/run").entryList(QDir::System | QDir::Files).size(); };
+    {
+      App app;
+      app.settings.setKeepRunning(true);
+      QTRY_VERIFY(app.atPrompt());
+      app.workspace.newShell();
+      QTRY_VERIFY(app.atPrompt());
+      app.workspace.select(0, 0);
+      QTest::qWait(50);
+    }
+    QCOMPARE(running(), 2);
+    writeFile(home_.path() + "/settings.json", "{}");
+    {
+      App app;
+      auto* other = app.workspace.projects()[0].sessions[1].get();
+      QTRY_VERIFY(other->terminal() && app.terminal());
+      // Reconnecting in the background leaves its size alone.
+      uint16_t columns = 0;
+      ghostty_terminal_get(other->terminal()->handle(), GHOSTTY_TERMINAL_DATA_COLS, &columns);
+      QVERIFY(columns != 80);
+      app.workspace.selectTerminal(2);
+      app.workspace.closeTerminal();
+      QTRY_COMPARE(running(), 1);
+    }
+    QTRY_COMPARE(running(), 0);
+  }
+
+  void asksBeforeAPasteThatRuns() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    QGuiApplication::clipboard()->setText("echo one\necho two\n");
+    app.key(Qt::Key_V, kMod);
+    QVERIFY(!app.view->hasActiveFocus());
+    app.key(Qt::Key_Escape);
+    QTest::qWait(50);
+    QCOMPARE(app.cursor(), 5);
+    app.key(Qt::Key_V, kMod);
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.terminal()->commandCount() > 0 && app.atPrompt());
+    QVERIFY(app.view->hasActiveFocus());
+  }
+
+  void drawsImages() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    writeFile(home_.path() + "/red", QByteArray("\xff\0\0", 3));
+    writeFile(home_.path() + "/bin/show",
+              R"sh(#!/bin/sh
+printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" | base64 | tr -d '\n')"
+)sh", true);
+    app.run("show");
+    QTRY_VERIFY([&] {
+      const auto picture = app.window->grabWindow();
+      int red = 0;
+      for (int y = 0; y < picture.height(); y += 4)
+        for (int x = 0; x < picture.width(); x += 4) red += picture.pixelColor(x, y) == QColor(255, 0, 0);
+      return red > 50;
+    }());
+  }
+
+  void restartsEndedTerminals() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.type("exit");
+    app.key(Qt::Key_Return);
+    QTRY_COMPARE(app.workspace.current()->state(), "Ended");
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.workspace.current()->state().isEmpty() && app.atPrompt());
+  }
+
+  // Draws the scenes in design/window.html, for comparison and for the guide.
+  void drawsTheDesign() {
+    if (!qEnvironmentVariableIsSet("HORD_SHOTS")) QSKIP("HORD_SHOTS is not set");
+    const auto bin = home_.path() + "/bin/";
+    writeFile(bin + "ssh", "#!/bin/bash\nexport PS1='\\[\\e[32m\\]root@web1\\[\\e[0m\\]:\\[\\e[34m\\]~\\[\\e[0m\\]# '; exec bash --norc --noprofile\n", true);
+    writeFile(bin + "uptime", "#!/bin/sh\necho ' 09:14:02 up 41 days,  load average: 0.31'\n", true);
+    writeFile(bin + "systemctl", "#!/bin/sh\necho active\n", true);
+    writeFile(bin + "journalctl",
+              "#!/bin/sh\nprintf '09:02:11 nginx[812]: \\033[33mupstream timed out\\033[0m\\n09:02:11 nginx[812]: \\033[31m502 GET /api/health"
+              "\\033[0m\\n09:03:40 nginx[812]: signal process started\\n09:03:41 systemd[1]: Reloaded nginx.service\\n09:12:55 nginx[812]: 200 GET "
+              "/api/health\\n'\n", true);
+    writeFile(bin + "claude",
+              "#!/bin/sh\nprintf '\\033[35m>\\033[0m fix the failing import test\\n\\n\\033[33m●\\033[0m The date parser drops the time zone.\\n"
+              "  I will correct it and run the tests.\\n\\n\\033[33m●\\033[0m Edit \\033[34mimporter/dates.py\\033[0m\\n"
+              "  \\033[31m- return parse(value)\\033[0m\\n  \\033[32m+ return parse(value, tz=UTC)\\033[0m\\n\\n"
+              "\\033[33m●\\033[0m Run \\033[34mpytest tests/test_import.py\\033[0m?\\n  \\033[1m1. Yes\\033[0m   2. No\\n\\n\\033[35m>\\033[0m '\n"
+              "sleep 1; printf '\\a'; read -r line\n", true);
+    QDir().mkpath(home_.path() + "/.ssh");
+    writeFile(home_.path() + "/.ssh/config", "Host staging-web\n");
+    writeFile(home_.path() + "/settings.json",
+              R"({"theme": "dark", "fontSize": 32, "font": "Hack Nerd Font", "showProjects": true, "ansible": ["~"]})");
+    App app;
+    app.window->resize(1400, 860);
+    auto& work = app.workspace;
+    const auto named = [&](const QString& name) { work.rename(name); };
+    work.renameProject("Web servers");
+    work.closeTerminal();
+    for (const QString host : {"web1", "web2"}) work.openHost({host, {}, host});
+    work.newShell();
+    named("playbooks");
+    work.newProject("Label site");
+    work.closeTerminal();
+    work.openTool({"importer", "claude", "claude"});
+    work.openTool({"artwork", "codex", "sleep 100"});
+    work.newShell();
+    named("server");
+    work.newProject("Home");
+    named("notes");
+    work.select(1, 0);
+    QTest::qWait(300);
+    work.select(0, 0);
+    QTRY_VERIFY(app.terminal() && app.cursor() > 5);
+    for (const QString command : {"uptime", "journalctl -u nginx -n 5", "systemctl is-active nginx"}) {
+      const auto before = app.terminal()->commandCount();
+      app.type(command);
+      app.key(Qt::Key_Return);
+      QTRY_VERIFY(app.terminal()->commandCount() == before + 1 && !app.terminal()->busy());
+    }
+    QTRY_COMPARE(work.projects()[1].sessions[0]->state(), "Waiting");
+    for (const QString theme : {"dark", "light"}) {
+      app.settings.setTheme(theme);
+      app.settings.setShowProjects(true);
+      work.select(0, 0);
+      app.view->showCommand(1);
+      app.key(Qt::Key_C, kMod);
+      app.shot("1-command-" + theme);
+      app.key(Qt::Key_K, kMod);
+      app.type("web");
+      app.shot("2-search-" + theme);
+      app.key(Qt::Key_Escape);
+      app.settings.setShowProjects(false);
+      app.key(Qt::Key_J, kMod);
+      app.shot("3-commands-" + theme);
+      app.key(Qt::Key_Escape);
+      work.select(1, 0);
+      app.shot("4-tool-" + theme);
+    }
+    for (const int size : {14, 56}) {
+      app.settings.setFontSize(size);
+      app.settings.setShowProjects(true);
+      work.select(0, 0);
+      app.view->showCommand(1);
+      app.shot(QString("5-size-%1").arg(size));
+      app.key(Qt::Key_K, kMod);
+      app.shot(QString("6-search-size-%1").arg(size));
+      app.key(Qt::Key_Escape);
+    }
+  }
+
+  void keepsBrokenSettings() {
+    App app;
+    const QByteArray broken = R"({"theme": "dark", )";
+    writeFile(app.settings.path(), broken);
+    app.settings.load();
+    app.settings.setFontSize(40);
+    QFile file(app.settings.path());
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), broken);
+  }
+
+  void keymapsAreValid() {
+    for (const auto& set : Keymap::sets()) {
+      Keymap keymap;
+      keymap.load(set, {});
+      QCOMPARE(keymap.problems().join("; "), QString());
+      QVERIFY(!keymap.shortcut("copy").isEmpty());
+      QVERIFY(!keymap.shortcut("command-mode").isEmpty());
+    }
+    Keymap keymap;
+    keymap.load("standard", QJsonObject{{"terminal", QJsonObject{{"Mod+K", QJsonValue()}, {"Mod+P", "search"}, {"Mod+Nope", "copy"}, {"F1", "fly"}}}});
+    QCOMPARE(keymap.problems().size(), 2);
+    QVERIFY(keymap.shortcut("search").endsWith("P"));
+  }
+
+  void readsHosts() {
+    const auto ssh = home_.path() + "/.ssh";
+    QDir().mkpath(ssh + "/conf.d");
+    writeFile(ssh + "/config", "Include conf.d/*\nHost one two # note\nhost=three\nHost * !four *.five\nHost -oProxyCommand=x $(six)\n");
+    writeFile(ssh + "/conf.d/extra", "Host included\n");
+    QStringList names;
+    for (const auto& host : hosts::fromSshConfig(ssh + "/config", ssh)) names.append(host.name);
+    QCOMPARE(names.join(' '), "included one two three");
+
+    writeFile(ssh + "/known_hosts", "|1|hash= ssh-ed25519 A\n[git.example.com]:2222,192.0.2.1 ssh-ed25519 A\nweb.example.com ssh-rsa A\n");
+    const auto known = hosts::fromKnownHosts(ssh + "/known_hosts");
+    QCOMPARE(known.size(), 2);
+    QCOMPARE(known[0].command, "-p 2222 git.example.com");
+
+    const auto ansible = hosts::fromAnsible(R"json({"_meta": {"hostvars": {
+      "web1": {"ansible_host": "192.0.2.5", "ansible_port": 2222, "ansible_user": "deploy"},
+      "bad": {"ansible_host": "$(reboot)"}, "here": {"ansible_connection": "local"}}},
+      "all": {"children": ["ungrouped", "web"]}, "web": {"hosts": ["web1", "web2", "bad", "here"]}})json");
+    QCOMPARE(ansible.size(), 2);
+    QCOMPARE(ansible[0], (RemoteHost{"web1", "Ansible · web", "-p 2222 -l deploy 192.0.2.5"}));
+    QCOMPARE(ansible[1].command, "web2");
+    QCOMPARE(hosts::merge({ansible, {{"web1", "SSH config", "web1"}}}).size(), 2);
+  }
+};
+
+int main(int argc, char** argv) {
+  hord::installPngDecoder();
+  QGuiApplication app(argc, argv);
+  WindowTest test;
+  return QTest::qExec(&test, argc, argv);
+}
+
+#include "window_test.moc"
