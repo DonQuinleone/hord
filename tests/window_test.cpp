@@ -5,6 +5,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <unistd.h>
+
 #include "app/hosts.h"
 #include "app/keymap.h"
 #include "app/settings.h"
@@ -102,6 +104,7 @@ class WindowTest : public QObject {
     qputenv("SHELL", (bin + "/shell").toUtf8());
     writeFile(bin + "/ansible-inventory",
               R"json(#!/bin/sh
+echo $$ > "$HOME/pid"
 while [ -e "$HOME/wait" ]; do sleep 0.02; done
 echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
 )json", true);
@@ -181,6 +184,12 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.switcher.rowCount(), 3);
     app.key(Qt::Key_Down);
     app.key(Qt::Key_Up);
+    // Sharing the terminal Hord was started from would suspend it.
+    QFile pid(home_.path() + "/pid");
+    QTRY_VERIFY(pid.size() > 0);
+    QVERIFY(pid.open(QIODevice::ReadOnly));
+    const auto reader = pid.readAll().trimmed().toInt();
+    QCOMPARE(getsid(reader), reader);
     QFile::remove(home_.path() + "/wait");
     QTRY_COMPARE(app.switcher.rowCount(), 5);
     app.key(Qt::Key_Return);

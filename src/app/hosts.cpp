@@ -159,6 +159,8 @@ void HostList::refresh(const QStringList& ansible) {
       process->setProcessEnvironment(environment);
     }
     process->setStandardInputFile(QProcess::nullDevice());
+    // An interactive shell would take over the terminal that Hord was started from.
+    process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
     connect(process, &QProcess::finished, this, [=, this](int code) {
       process->deleteLater();
       if (generation != generation_) return;

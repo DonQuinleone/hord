@@ -294,6 +294,8 @@ void Workspace::findTools() {
   for (const auto& tool : kKnownTools) checks.append("command -v " + tool.command + " >/dev/null 2>&1 && echo hord-tool:" + tool.command);
   auto* process = new QProcess(this);
   process->setStandardInputFile(QProcess::nullDevice());
+  // An interactive shell would take over the terminal that Hord was started from.
+  process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
   connect(process, &QProcess::finished, this, [this, process] {
     const auto lines = QString::fromUtf8(process->readAllStandardOutput()).split('\n');
     for (const auto& tool : kKnownTools) {
