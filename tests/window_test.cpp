@@ -37,9 +37,11 @@ void writeFile(const QString& path, const QByteArray& text, bool program = false
 // The whole app, as main() puts it together.
 struct App {
   App() {
+    QObject::connect(&engine, &QQmlEngine::warnings, [](const QList<QQmlError>& list) { warnings += list.size(); });
     engine.setInitialProperties({{"settings", QVariant::fromValue(&settings)},
                                  {"workspace", QVariant::fromValue(&workspace)},
-                                 {"switcher", QVariant::fromValue(&switcher)}});
+                                 {"switcher", QVariant::fromValue(&switcher)},
+                                 {"guide", Settings::guide()}});
     engine.loadFromModule("Hord", "Main");
     window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
     if (!window) return;
@@ -74,6 +76,7 @@ struct App {
     if (!directory.isEmpty()) window->grabWindow().save(directory + "/" + name + ".png");
   }
 
+  static inline qsizetype warnings = 0;
   Settings settings;
   Workspace workspace{&settings};
   Switcher switcher{&workspace, &settings};
@@ -90,6 +93,7 @@ class WindowTest : public QObject {
   QTemporaryDir home_;
 
  private slots:
+  void cleanup() { QCOMPARE(App::warnings, 0); }
   void init() {
     QVERIFY(home_.isValid());
     QDir(home_.path()).removeRecursively();
@@ -300,6 +304,123 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QVERIFY(app.view->hasActiveFocus());
   }
 
+  void hasSettings() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_Comma, kMod);
+    auto* window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, key, modifiers); };
+    const auto type = [&](const QString& text) {
+      for (const QChar c : text) QTest::keyClick(window, c.toLatin1());
+    };
+
+    // Appearance: past the size buttons and the font to the theme.
+    press(Qt::Key_Tab);
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.fontSize(), 26);
+    for (int i = 0; i < 3; ++i) press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.theme(), "light");
+
+    // Keyboard, then Terminals.
+    QMetaObject::invokeMethod(window, "open", QVariant(1));
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.keymapName(), "vim");
+    QMetaObject::invokeMethod(window, "open", QVariant(3));
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QVERIFY(app.settings.keepRunning());
+    app.settings.setKeepRunning(false);
+
+    // Hosts: the inventory set up for the test is read, and another can be added.
+    QMetaObject::invokeMethod(window, "open", QVariant(4));
+    QTRY_COMPARE(app.workspace.inventoryStatus(), QStringList("2 hosts"));
+    press(Qt::Key_Tab);
+    press(Qt::Key_Tab);
+    type("/nowhere");
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.inventories().size(), 1);
+    press(Qt::Key_A, Qt::ControlModifier);
+    type(home_.path());
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.inventories().size(), 2);
+    QTRY_COMPARE(app.workspace.inventoryStatus(), QStringList({"2 hosts", "2 hosts"}));
+
+    QVERIFY(app.settings.addTool("Mine", "my-tool --chat").isEmpty());
+    QVERIFY(app.workspace.toolNames().contains("Mine"));
+    press(Qt::Key_Escape);
+    QTRY_VERIFY(!window->isVisible());
+
+    // Edits made in another program apply at once.
+    writeFile(app.settings.path(), R"({"theme": "dark", "fontSize": 20, "ansible": []})");
+    QTRY_COMPARE(app.settings.fontSize(), 20);
+    QTRY_VERIFY(app.workspace.inventoryStatus().isEmpty());
+  }
+
+  void hasMenusInTheWindow() {
+#ifdef Q_OS_MACOS
+    QSKIP("macOS has its own menu bar");
+#endif
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    const auto open = [&](int downs) {
+      QTest::mouseClick(app.window, Qt::LeftButton, {}, {40, 20});
+      QTest::qWait(100);
+      app.shot("9-menu");
+      for (int i = 0; i < downs; ++i) app.key(Qt::Key_Down);
+      app.key(Qt::Key_Return);
+      QTest::qWait(300);
+    };
+    open(1);
+    QCOMPARE(app.workspace.projects()[0].sessions.size(), 2u);
+    QTRY_VERIFY(app.atPrompt());
+    app.type("x");
+    QTRY_COMPARE(app.cursor(), 6);
+    // Rename asks for a name, so the box must keep the focus as the menu closes.
+    open(5);
+    app.key(Qt::Key_A, Qt::ControlModifier);
+    app.type("logs");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.workspace.current()->name(), "logs");
+  }
+
+  void changesShortcuts() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_Question, kMod | Qt::ShiftModifier);
+    auto* window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    for (const QChar c : QString("new terminal")) QTest::keyClick(window, c.toLatin1());
+    QTest::keyClick(window, Qt::Key_Return);
+    // Typing a letter must stay possible.
+    QTest::keyClick(window, Qt::Key_X);
+    QCOMPARE(app.settings.keymap().sequences("new-shell").size(), 1);
+    const auto before = app.settings.keymap().shortcut("new-shell");
+    QTest::keyClick(window, Qt::Key_J, kMod);
+    QVERIFY(app.settings.keymap().shortcut("new-shell").endsWith("J"));
+    QCOMPARE(app.settings.keymap().shortcut("commands"), "");
+    app.settings.resetShortcut("new-shell");
+    QCOMPARE(app.settings.keymap().shortcut("new-shell"), before);
+    QVERIFY(!app.settings.keymap().shortcut("commands").isEmpty());
+
+    app.settings.removeShortcut("new-shell");
+    QCOMPARE(app.settings.keymap().shortcut("new-shell"), "");
+    app.settings.resetShortcut("new-shell");
+    QCOMPARE(app.settings.keymap().shortcut("new-shell"), before);
+    // Every shortcut can be written down and read back.
+    for (const auto& entry : Keymap::actions()) {
+      for (const auto& keys : app.settings.keymap().sequences(entry.id)) {
+#ifdef Q_OS_MACOS
+        QCOMPARE(Keymap::parse(Keymap::text(keys), true), keys);
+#else
+        QCOMPARE(Keymap::parse(Keymap::text(keys), false), keys);
+#endif
+      }
+    }
+  }
+
   void drawsImages() {
     App app;
     QTRY_VERIFY(app.atPrompt());
@@ -405,6 +526,24 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.shot(QString("6-search-size-%1").arg(size));
       app.key(Qt::Key_Escape);
     }
+    auto* settings = app.window->findChild<QQuickWindow*>("settings");
+    auto* guide = app.window->findChild<QQuickWindow*>("guide");
+    for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
+      app.settings.setTheme(theme);
+      app.settings.setFontSize(size);
+      for (int section = 0; section < 6; ++section) {
+        QMetaObject::invokeMethod(settings, "open", QVariant(section));
+        QTest::qWait(50);
+        settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(section).arg(theme));
+      }
+      settings->close();
+      QMetaObject::invokeMethod(guide, "open");
+      QTest::qWait(50);
+      guide->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/8-guide-" + theme + ".png");
+      guide->close();
+      app.view->run("terminal-mode");
+      app.shot("9-window-" + theme);
+    }
   }
 
   void keepsBrokenSettings() {
@@ -426,6 +565,11 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       QVERIFY(!keymap.shortcut("copy").isEmpty());
       QVERIFY(!keymap.shortcut("command-mode").isEmpty());
     }
+    Keymap vim;
+    vim.load("vim", {});
+    QCOMPARE(vim.shortcut("previous-command", Keymap::CommandMode), "k");
+    QCOMPARE(vim.shortcut("extend-previous", Keymap::CommandMode), "K");
+    QVERIFY(vim.shortcuts("first-command", Keymap::CommandMode).contains("g g"));
     Keymap keymap;
     keymap.load("standard", QJsonObject{{"terminal", QJsonObject{{"Mod+K", QJsonValue()}, {"Mod+P", "search"}, {"Mod+Nope", "copy"}, {"F1", "fly"}}}});
     QCOMPARE(keymap.problems().size(), 2);

@@ -22,7 +22,8 @@ scripts/libghostty.sh
 cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
 ctest --test-dir build -j4 --output-on-failure
-build/hord
+open build/Hord.app   # on macOS
+build/hord            # on Linux
 ```
 
 ## Licence

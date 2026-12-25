@@ -1,5 +1,7 @@
 #include "app/workspace.h"
 
+#include "app/shell.h"
+
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -32,6 +34,42 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   }
   findTools();
   refreshHosts();
+  inventories_ = settings_->ansible();
+  connect(settings_, &Settings::changed, this, [this] {
+    emit toolsChanged();
+    if (inventories_ == settings_->ansible()) return;
+    inventories_ = settings_->ansible();
+    refreshHosts();
+  });
+  connect(&hosts_, &HostList::statusChanged, this, &Workspace::inventoryStatusChanged);
+}
+
+QList<Tool> Workspace::tools() const {
+  QList<Tool> result;
+  for (const auto& value : settings_->tools()) {
+    const auto entry = value.toObject();
+    if (const auto command = entry["command"].toString(); !command.isEmpty()) {
+      result.append({entry["name"].toString(command), entry["icon"].toString("tool"), command});
+    }
+  }
+  return result + found_;
+}
+
+QStringList Workspace::toolNames() const {
+  QStringList names;
+  for (const auto& tool : tools()) names.append(tool.name);
+  return names;
+}
+
+QStringList Workspace::foundTools() const {
+  QStringList names;
+  for (const auto& tool : found_) names.append(tool.name);
+  return names;
+}
+
+void Workspace::openToolAt(int index) {
+  const auto all = tools();
+  if (index >= 0 && index < all.size()) openTool(all[index]);
 }
 
 Workspace::~Workspace() { save(); }
@@ -282,14 +320,7 @@ QHash<int, QByteArray> Workspace::roleNames() const {
 void Workspace::refreshHosts() { hosts_.refresh(settings_->ansible()); }
 
 void Workspace::findTools() {
-  for (const auto& value : settings_->tools()) {
-    const auto entry = value.toObject();
-    if (const auto command = entry["command"].toString(); !command.isEmpty()) {
-      tools_.append({entry["name"].toString(command), entry["icon"].toString("tool"), command});
-    }
-  }
-  auto shell = qEnvironmentVariable("SHELL");
-  if (shell.isEmpty()) shell = "/bin/sh";
+  const auto shell = userShell();
   QStringList checks;
   for (const auto& tool : kKnownTools) checks.append("command -v " + tool.command + " >/dev/null 2>&1 && echo hord-tool:" + tool.command);
   auto* process = new QProcess(this);
@@ -299,8 +330,9 @@ void Workspace::findTools() {
   connect(process, &QProcess::finished, this, [this, process] {
     const auto lines = QString::fromUtf8(process->readAllStandardOutput()).split('\n');
     for (const auto& tool : kKnownTools) {
-      if (lines.contains("hord-tool:" + tool.command)) tools_.append(tool);
+      if (lines.contains("hord-tool:" + tool.command)) found_.append(tool);
     }
+    emit toolsChanged();
     process->deleteLater();
   });
   process->start(shell, {"-l", "-i", "-c", checks.join("; ")});

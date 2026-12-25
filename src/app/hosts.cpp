@@ -1,5 +1,7 @@
 #include "app/hosts.h"
 
+#include "app/shell.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -112,6 +114,14 @@ QList<RemoteHost> hosts::fromAnsible(const QByteArray& json) {
   return result;
 }
 
+std::optional<RemoteHost> hosts::typed(const QString& text) {
+  static const QRegularExpression pattern("\\A(?:([^@:]+)@)?([^@:]+)(?::(\\d{1,5}))?\\z");
+  const auto match = pattern.match(text.trimmed());
+  const auto user = match.captured(1), address = match.captured(2), port = match.captured(3);
+  if (!match.hasMatch() || !safe(address) || (!user.isEmpty() && !safe(user)) || port.toInt() > 65535) return {};
+  return RemoteHost{address, {}, (port.isEmpty() ? QString() : "-p " + port + " ") + (user.isEmpty() ? QString() : "-l " + user + " ") + address};
+}
+
 QList<RemoteHost> hosts::merge(const QList<QList<RemoteHost>>& lists) {
   QList<RemoteHost> result;
   QSet<QString> seen;
@@ -141,10 +151,11 @@ void HostList::refresh(const QStringList& ansible) {
   known_ = hosts::fromKnownHosts(directory + "/known_hosts");
   const int generation = ++generation_;
   ansible_ = QList<QList<RemoteHost>>(ansible.size());
+  status_ = QStringList(ansible.size(), tr("Reading"));
+  emit statusChanged();
   rebuild();
 
-  auto shell = qEnvironmentVariable("SHELL");
-  if (shell.isEmpty()) shell = "/bin/sh";
+  const auto shell = userShell();
   for (qsizetype i = 0; i < ansible.size(); ++i) {
     const QFileInfo path(ansible[i]);
     auto* process = new QProcess(this);
@@ -164,8 +175,11 @@ void HostList::refresh(const QStringList& ansible) {
     connect(process, &QProcess::finished, this, [=, this](int code) {
       process->deleteLater();
       if (generation != generation_) return;
+      if (code == 0) ansible_[i] = hosts::fromAnsible(process->readAllStandardOutput());
+      const auto count = ansible_[i].size();
+      status_[i] = code != 0 ? tr("Cannot be read") : count == 1 ? tr("1 host") : tr("%1 hosts").arg(count);
+      emit statusChanged();
       if (code != 0) return emit problem(tr("Ansible inventory: %1").arg(path.fileName()));
-      ansible_[i] = hosts::fromAnsible(process->readAllStandardOutput());
       rebuild();
     });
     QTimer::singleShot(kAnsibleTimeout, process, &QProcess::kill);

@@ -6,6 +6,7 @@ Window {
     required property Settings settings
     required property Workspace workspace
     required property Switcher switcher
+    required property string guide
     // Labels follow the terminal's text size, a little smaller.
     readonly property real unit: Math.max(13, settings.fontSize * 0.8)
 
@@ -15,6 +16,21 @@ Window {
     color: settings.colours.ground
     title: workspace.current?.title || workspace.current?.name || "Hord"
 
+    onClosing: Qt.quit()
+
+    // A menu can be used while another window or a text field has the focus.
+    function choose(id) {
+        for (const other of [settingsWindow, guideWindow]) {
+            if (other.active && id === "close-terminal")
+                return other.close();
+        }
+        const field = [window, settingsWindow, guideWindow].find(w => w.active)?.activeFocusItem;
+        if (field && field !== terminal && typeof field[id] === "function")
+            return field[id]();
+        if (searchBox.visible)
+            searchBox.close();
+        run(id);
+    }
     function run(id) {
         if (terminal.run(id))
             return;
@@ -27,6 +43,8 @@ Window {
         case "commands": return searchBox.search("commands", terminal.commands());
         case "theme":
         case "keymap":
+        case "font":
+        case "hosts":
         case "keep-running":
         case "project-colour": return searchBox.search(id, []);
         case "new-shell": return workspace.newShell();
@@ -45,7 +63,13 @@ Window {
         case "smaller": settings.fontSize -= 2; return;
         case "normal-size": return settings.resetFontSize();
         case "refresh-hosts": return workspace.refreshHosts();
-        case "settings": Qt.openUrlExternally("file://" + settings.path()); return;
+        case "settings": return settingsWindow.open(settingsWindow.section === 2 ? 0 : settingsWindow.section);
+        case "shortcuts": return settingsWindow.open(2);
+        case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
+        case "guide": return guideWindow.open();
+        case "full-screen": return visibility === Window.FullScreen ? showNormal() : showFullScreen();
+        case "minimise": return (settingsWindow.active ? settingsWindow : guideWindow.active ? guideWindow : window).showMinimized();
+        case "quit": return Qt.quit();
         }
     }
     property string asked
@@ -54,10 +78,39 @@ Window {
         searchBox.ask(label, value);
     }
 
+    Loader {
+        id: menus
+        width: parent.width
+        Component.onCompleted: {
+            if (Qt.platform.os !== "osx")
+                return setSource("WindowMenus.qml", { settings: window.settings, workspace: window.workspace, unit: Qt.binding(() => window.unit) });
+            // The menu bar at the top of the screen.
+            if (Qt.platform.pluginName === "cocoa")
+                Qt.createComponent("MacMenus.qml").createObject(window, { settings: window.settings, workspace: window.workspace }).chosen.connect(window.choose);
+        }
+        onLoaded: item.chosen.connect(window.choose)
+    }
+    SettingsWindow {
+        id: settingsWindow
+        objectName: "settings"
+        settings: window.settings
+        workspace: window.workspace
+        switcher: window.switcher
+        unit: window.unit
+        onFileWanted: window.run("settings-file")
+    }
+    GuideWindow {
+        id: guideWindow
+        objectName: "guide"
+        settings: window.settings
+        unit: window.unit
+        text: window.guide
+    }
+
     TerminalView {
         id: terminal
         objectName: "terminal"
-        anchors { left: projects.right; right: parent.right; top: parent.top; bottom: status.top }
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
         session: window.workspace.current
         settings: window.settings
         accent: window.settings.projectColours[window.workspace.projectColour]
@@ -74,7 +127,7 @@ Window {
         objectName: "projects"
         visible: window.settings.showProjects
         width: visible ? Math.min(window.unit * 13.5, window.width * 0.4) : 0
-        anchors { left: parent.left; top: parent.top; bottom: status.top }
+        anchors { left: parent.left; top: menus.bottom; bottom: status.top }
         settings: window.settings
         workspace: window.workspace
         unit: window.unit
@@ -88,11 +141,12 @@ Window {
         workspace: window.workspace
         terminal: terminal
         unit: window.unit
+        onChosen: id => window.run(id)
     }
     SearchBox {
         id: searchBox
         objectName: "search"
-        anchors { left: projects.right; right: parent.right; top: parent.top; bottom: status.top }
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
         settings: window.settings
         switcher: window.switcher
         unit: window.unit

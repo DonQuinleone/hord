@@ -27,13 +27,23 @@ class Keymap {
   };
   Match press(const QKeyEvent& event, Mode mode);
   void reset() { typed_.clear(); }
+  // Whether press() would act on this key or wait for another.
+  bool claims(const QKeyEvent& event) const;
 
+  // Shortest first.
+  QStringList shortcuts(const QString& action, Mode mode) const;
   QString shortcut(const QString& action, Mode mode = TerminalMode) const;
+  // The same in Qt's portable form, for menus. Empty for keys pressed in turn.
+  QString menuShortcut(const QString& action) const;
+  QList<QList<int>> sequences(const QString& action) const;
+  QString action(const QList<int>& sequence) const { return keys_[TerminalMode].value(sequence); }
   QStringList problems() const { return problems_; }
 
   // An empty list means the text is not a valid shortcut on this system.
   static QList<int> parse(const QString& text, bool mac);
   static int combination(const QKeyEvent& event);
+  // The opposite of parse, for this system.
+  static QString text(const QList<int>& sequence);
 
  private:
   void layer(const QJsonObject& modes);

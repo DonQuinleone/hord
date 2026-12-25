@@ -1,8 +1,20 @@
 # Hord guide
 
-Hord groups terminals into projects and remembers where you typed each command. Everything works from the keyboard. Shortcuts below are written for macOS. On Linux, use Ctrl+Shift instead of Cmd, and Ctrl+Alt+Shift instead of Cmd+Shift.
+Hord groups terminals into projects and remembers where you typed each command. Everything works from the keyboard, and everything is in the menus too. Shortcuts below are written for macOS. On Linux, use Ctrl+Shift instead of Cmd, and Ctrl+Alt+Shift instead of Cmd+Shift.
 
 ![A project list on the left, and a command with its output highlighted](images/command-dark.png)
+
+## Start here
+
+| To | Press |
+| --- | --- |
+| Open a terminal | Cmd+T |
+| Connect to a server | Cmd+O, then type part of its name |
+| Go back to a command you ran | Cmd+Up |
+| Copy its output | Cmd+C |
+| Find anything | Cmd+K |
+| See every shortcut | Cmd+? |
+| Change settings | Cmd+, |
 
 ## Copy a command's output
 
@@ -35,7 +47,7 @@ Ctrl+Shift+Space enters command mode, where single keys move and copy. What the 
 
 Vim's command mode also has h and l for terminals, H and L for projects, p to paste, : to search, and Ctrl+U, Ctrl+D, Ctrl+B and Ctrl+F to scroll.
 
-The keys in the Standard column work in every set. To change set, press Cmd+K, type "shortcut" and press Return.
+The keys in the Standard column work in every set. Choose a set under Keyboard in the settings.
 
 ## Find anything
 
@@ -47,7 +59,8 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 
 | Action | macOS | Linux |
 | --- | --- | --- |
-| New shell | Cmd+T | Ctrl+Shift+T |
+| New terminal | Cmd+T | Ctrl+Shift+T |
+| Connect to a host | Cmd+O | Ctrl+Shift+O |
 | New project | Cmd+N | Ctrl+Shift+N |
 | Rename terminal | Cmd+R | Ctrl+Shift+R |
 | Close terminal | Cmd+W | Ctrl+Shift+W |
@@ -59,7 +72,7 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 | Bigger, smaller or normal text | Cmd+=, Cmd+-, Cmd+0 | Ctrl+=, Ctrl+-, Ctrl+0 |
 | Scroll a page | Shift+Page Up, Shift+Page Down | Shift+Page Up, Shift+Page Down |
 
-A project has a name, a colour and a folder that its new terminals start in. Change them from Cmd+K.
+A project has a name, a colour and a folder that its new terminals start in. Change them from the Projects menu.
 
 A word beside a terminal says what happened while you were elsewhere: Done after a command that took more than five seconds, Bell, Waiting when an AI tool wants you, and Ended. Press Return in an ended terminal to start it again.
 
@@ -67,23 +80,29 @@ The tmux set uses Ctrl+B as its prefix: c, n, p, w, s, &, comma and the numbers 
 
 ## AI tools
 
-Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear under "New terminal" when they are installed. Add any other in the settings file.
+Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu and in Cmd+K when they are installed. Add any other under AI tools in the settings.
 
 ![An AI tool waiting for an answer](images/tool-dark.png)
 
 ## Hosts
 
-Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventories you list in the settings. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell. Hosts whose names could be mistaken for shell syntax are left out.
+Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventories you add under Hosts in the settings. Cmd+O lists them. For a server that is not listed, type it there as `user@host` or `user@host:port`. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell. Hosts whose names could be mistaken for shell syntax are left out.
 
-"Refresh hosts" in Cmd+K reads them all again.
+"Refresh hosts" in the settings reads them all again.
 
 ## Keep terminals running
 
-"Keep terminals running" in Cmd+K chooses what happens when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
+Terminals in the settings has a choice for when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
 
 ## Settings
 
-"Settings file" in Cmd+K opens `~/.config/hord/settings.json`. Changes to it apply when Hord next starts.
+Cmd+, opens the settings. Use the arrow keys to choose a section, Tab to move through it and Escape to close it.
+
+![The settings, showing text size, font, theme and the project list](images/settings-dark.png)
+
+Shortcuts lists every action and its keys. Type to filter, press Return on one, then press its new keys. Remove takes a shortcut away, and Reset brings back the original.
+
+Everything is kept in `~/.config/hord/settings.json`, which you can also edit. Changes apply as soon as you save.
 
 ```json
 {
@@ -93,7 +112,7 @@ Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventorie
   "theme": "system",
   "keymap": "vim",
   "keepRunning": true,
-  "showProjects": false,
+  "showProjects": true,
   "optionAsAlt": "left",
   "ansible": ["~/ansible"],
   "tools": [{ "name": "My agent", "command": "my-agent --chat", "icon": "tool" }],

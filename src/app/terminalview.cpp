@@ -438,6 +438,14 @@ bool TerminalView::run(const QString& id) {
 
 bool TerminalView::event(QEvent* event) {
   if (event->type() == QEvent::ShortcutOverride) {
+#ifdef Q_OS_MACOS
+    // Cmd belongs to the menus and to macOS, apart from Hord's own shortcuts.
+    const auto* key = static_cast<QKeyEvent*>(event);
+    if (settings_ && (key->modifiers() & Qt::ControlModifier) && !settings_->keymap().claims(*key)) {
+      event->ignore();
+      return false;
+    }
+#endif
     event->accept();
     return true;
   }

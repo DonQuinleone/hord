@@ -6,6 +6,7 @@
 #include <QQmlApplicationEngine>
 #include <QQuickWindow>
 
+#include "app/macnames.h"
 #include "app/settings.h"
 #include "app/switcher.h"
 #include "app/workspace.h"
@@ -14,6 +15,8 @@
 int main(int argc, char** argv) {
   hord::installPngDecoder();
   QGuiApplication app(argc, argv);
+  MacNames names;
+  QGuiApplication::installTranslator(&names);
   QGuiApplication::setApplicationName("Hord");
   QGuiApplication::setDesktopFileName("hord");
 
@@ -39,7 +42,8 @@ int main(int argc, char** argv) {
   QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
   engine.setInitialProperties({{"settings", QVariant::fromValue(&settings)},
                                {"workspace", QVariant::fromValue(&workspace)},
-                               {"switcher", QVariant::fromValue(&switcher)}});
+                               {"switcher", QVariant::fromValue(&switcher)},
+                               {"guide", Settings::guide()}});
   engine.loadFromModule("Hord", "Main");
 
   QLocalServer server;

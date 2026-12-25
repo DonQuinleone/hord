@@ -1,10 +1,13 @@
 #include "app/session.h"
 
+#include "app/shell.h"
+
 #include <sys/stat.h>
 #include <unistd.h>
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QLocale>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -93,8 +96,7 @@ void Session::attach() {
 }
 
 QStringList Session::program() const {
-  auto shell = qEnvironmentVariable("SHELL");
-  if (shell.isEmpty()) shell = "/bin/sh";
+  const auto shell = userShell();
   if (spec_.kind == "shell") return {shell, "-l"};
   // The login shell sets up PATH and the SSH agent, which an app started from
   // the desktop does not have.
@@ -110,6 +112,9 @@ void Session::launch() {
   host.setArguments((spec_.kind == "ssh" ? QStringList{"--remote"} : QStringList()) + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + program());
   const QFileInfo folder(spec_.folder);
   host.setWorkingDirectory(folder.isDir() ? spec_.folder : QDir::homePath());
+  auto environment = QProcessEnvironment::systemEnvironment();
+  if (!environment.contains("LANG") && !environment.contains("LC_ALL")) environment.insert("LANG", QLocale::system().name() + ".UTF-8");
+  host.setProcessEnvironment(environment);
   host.setStandardInputFile(QProcess::nullDevice());
   host.setStandardOutputFile(QProcess::nullDevice());
   host.setStandardErrorFile(QProcess::nullDevice());

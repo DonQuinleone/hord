@@ -81,6 +81,22 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     }
     return;
   }
+  if (choice_ == "font") {
+    for (const auto& family : Settings::fonts()) {
+      add({{}, family, {}, tick(settings_->font() == family), -1, [=, this] { settings_->setFont(family); }});
+    }
+    return;
+  }
+  if (choice_ == "hosts") {
+    for (const auto& host : workspace_->hosts().all()) {
+      add({{}, host.name, "host", host.source, -1, [=, this] { workspace_->openHost(host); }});
+    }
+    // A host that is in no list can be typed in full.
+    if (const auto host = hosts::typed(query_)) {
+      add({{}, tr("Connect to %1").arg(query_.trimmed()), "host", {}, -1, [=, this] { workspace_->openHost(*host); }});
+    }
+    return;
+  }
   if (choice_ == "keep-running") {
     add({{}, tr("Keep running after Hord closes"), {}, tick(settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(true); }});
     add({{}, tr("End when Hord closes"), {}, tick(!settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(false); }});
@@ -106,7 +122,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     add({tr("Hosts"), host.name, "host", host.source, -1, [=, this] { workspace_->openHost(host); }});
   }
   const auto section = tr("New terminal in %1").arg(workspace_->projectName());
-  add({section, tr("Shell"), "shell", settings_->keymap().shortcut("new-shell"), -1, [this] { workspace_->newShell(); }});
+  add({section, tr("Terminal"), "shell", settings_->keymap().shortcut("new-shell"), -1, [this] { workspace_->newShell(); }});
   for (const auto& tool : workspace_->tools()) {
     add({section, tool.name, tool.icon, {}, -1, [=, this] { workspace_->openTool(tool); }});
   }

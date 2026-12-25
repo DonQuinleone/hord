@@ -8,6 +8,7 @@ Rectangle {
     required property TerminalView terminal
     required property real unit
     property string message
+    signal chosen(string id)
 
     height: unit * 2.1
     color: settings.colours.panel
@@ -89,6 +90,24 @@ Rectangle {
             textFormat: Text.PlainText
             color: bar.settings.colours.text
             font.pixelSize: bar.unit
+        }
+        Repeater {
+            model: ["search", "previous-command", "shortcuts"]
+            Text {
+                id: hint
+                required property string modelData
+                required property int index
+                readonly property string keys: (bar.settings.shortcuts.find(row => row.id === modelData) ?? {}).keys ?? ""
+                anchors.verticalCenter: parent.verticalCenter
+                visible: keys && !detail.text && !bar.message && bar.width > bar.unit * [48, 64, 34][index]
+                text: bar.settings.label(modelData) + "  " + keys
+                color: bar.settings.colours.soft
+                font.pixelSize: bar.unit
+                Accessible.role: Accessible.Button
+                Accessible.name: text
+                Accessible.onPressAction: bar.chosen(modelData)
+                TapHandler { onTapped: bar.chosen(hint.modelData) }
+            }
         }
     }
 }

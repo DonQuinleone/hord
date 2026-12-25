@@ -28,7 +28,7 @@ jobs:
         run: >-
           apt-get update && apt-get install -y --no-install-recommends
           ca-certificates cmake curl fish fonts-dejavu-core g++ git libpng-dev ninja-build pkg-config
-          qml6-module-qtquick qml6-module-qtquick-shapes qml6-module-qtquick-window qt6-declarative-dev xz-utils zsh
+          qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-shapes qml6-module-qtquick-window qt6-declarative-dev xz-utils zsh
       - if: runner.os == 'macOS'
         run: brew install --quiet ninja qtdeclarative
       - uses: actions/checkout@v7

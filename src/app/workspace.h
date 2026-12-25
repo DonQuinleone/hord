@@ -24,6 +24,9 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(Session* current READ current NOTIFY currentChanged)
   Q_PROPERTY(QString projectName READ projectName NOTIFY currentChanged)
   Q_PROPERTY(int projectColour READ projectColour NOTIFY currentChanged)
+  Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
+  Q_PROPERTY(QStringList foundTools READ foundTools NOTIFY toolsChanged)
+  Q_PROPERTY(QStringList inventoryStatus READ inventoryStatus NOTIFY inventoryStatusChanged)
 
  public:
   enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole };
@@ -44,7 +47,12 @@ class Workspace : public QAbstractListModel {
 
   const std::vector<Project>& projects() const { return projects_; }
   HostList& hosts() { return hosts_; }
-  const QList<Tool>& tools() const { return tools_; }
+  // The user's own tools, then the ones found on this computer.
+  QList<Tool> tools() const;
+  QStringList toolNames() const;
+  QStringList foundTools() const;
+  QStringList inventoryStatus() const { return hosts_.status(); }
+  Q_INVOKABLE void openToolAt(int index);
 
   Session* current() const;
   QString projectName() const;
@@ -71,6 +79,8 @@ class Workspace : public QAbstractListModel {
 
  signals:
   void currentChanged();
+  void toolsChanged();
+  void inventoryStatusChanged();
   void message(const QString& text);
 
  private:
@@ -85,7 +95,8 @@ class Workspace : public QAbstractListModel {
 
   Settings* settings_;
   HostList hosts_;
-  QList<Tool> tools_;
+  QList<Tool> found_;
+  QStringList inventories_;
   std::vector<Project> projects_;
   size_t project_ = 0;
   size_t session_ = 0;

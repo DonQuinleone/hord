@@ -30,7 +30,8 @@ QJsonObject readSet(const QString& name) {
 const QList<Action>& Keymap::actions() {
   static const QList<Action> list = {
       {"search", "Search"},
-      {"commands", "Commands"},
+      {"hosts", "Connect to host"},
+      {"commands", "List commands"},
       {"previous-command", "Previous command"},
       {"next-command", "Next command"},
       {"extend-previous", "Extend to previous command"},
@@ -43,7 +44,7 @@ const QList<Action>& Keymap::actions() {
       {"paste", "Paste"},
       {"command-mode", "Command mode"},
       {"terminal-mode", "Terminal mode"},
-      {"new-shell", "New shell"},
+      {"new-shell", "New terminal"},
       {"close-terminal", "Close terminal"},
       {"next-terminal", "Next terminal"},
       {"previous-terminal", "Previous terminal"},
@@ -67,9 +68,16 @@ const QList<Action>& Keymap::actions() {
       {"bottom", "Bottom"},
       {"theme", "Theme"},
       {"keymap", "Shortcut set"},
+      {"font", "Font"},
       {"keep-running", "Keep terminals running"},
       {"refresh-hosts", "Refresh hosts"},
-      {"settings", "Settings file"},
+      {"settings", "Settings"},
+      {"settings-file", "Open settings file"},
+      {"shortcuts", "Keyboard shortcuts"},
+      {"guide", "Hord guide"},
+      {"full-screen", "Full screen"},
+      {"minimise", "Minimise"},
+      {"quit", "Quit Hord"},
       {"send-prefix", "Send Ctrl+B"},
       {"terminal-1", "Terminal 1"},
       {"terminal-2", "Terminal 2"},
@@ -116,6 +124,26 @@ QList<int> Keymap::parse(const QString& text, bool mac) {
     result.append(withoutImpliedShift(sequence[0].key(), modifiers));
   }
   return result;
+}
+
+QString Keymap::text(const QList<int>& sequence) {
+  QStringList chords;
+  for (const int combination : sequence) {
+    int modifiers = combination & int(Qt::KeyboardModifierMask);
+    const int key = combination & ~int(Qt::KeyboardModifierMask);
+    const int mod = kMac ? int(Qt::ControlModifier) : int(Qt::ControlModifier | Qt::ShiftModifier);
+    QString chord;
+    if ((modifiers & mod) == mod) {
+      chord = "Mod+";
+      modifiers &= ~mod;
+      if (!kMac && (modifiers & Qt::AltModifier)) modifiers = (modifiers & ~int(Qt::AltModifier)) | int(Qt::ShiftModifier);
+    }
+    if (modifiers & (kMac ? Qt::MetaModifier : Qt::ControlModifier)) chord += "Ctrl+";
+    if (modifiers & Qt::AltModifier) chord += "Alt+";
+    if (modifiers & Qt::ShiftModifier) chord += "Shift+";
+    chords.append(chord + QKeySequence(key).toString(QKeySequence::PortableText));
+  }
+  return chords.join(' ');
 }
 
 int Keymap::combination(const QKeyEvent& event) {
@@ -187,14 +215,44 @@ Keymap::Match Keymap::press(const QKeyEvent& event, Mode mode) {
   return {{}, typed.size() > 1};
 }
 
-QString Keymap::shortcut(const QString& action, Mode mode) const {
+bool Keymap::claims(const QKeyEvent& event) const {
+  if (!typed_.isEmpty()) return true;
+  const int key = combination(event);
+  for (const auto& keys : keys_) {
+    for (auto it = keys.keyBegin(); it != keys.keyEnd(); ++it) {
+      if (it->first() == key) return true;
+    }
+  }
+  return false;
+}
+
+QList<QList<int>> Keymap::sequences(const QString& action) const { return keys_[TerminalMode].keys(action); }
+
+QString Keymap::menuShortcut(const QString& action) const {
   QString best;
-  for (auto it = keys_[mode].begin(); it != keys_[mode].end(); ++it) {
-    if (it.value() != action) continue;
-    QStringList parts;
-    for (const int key : it.key()) parts.append(QKeySequence(key).toString(QKeySequence::NativeText));
-    const QString text = parts.join(' ');
-    if (best.isEmpty() || text.size() < best.size() || (text.size() == best.size() && text < best)) best = text;
+  for (const auto& sequence : sequences(action)) {
+    const auto text = QKeySequence(sequence[0]).toString(QKeySequence::PortableText);
+    if (sequence.size() == 1 && (best.isEmpty() || text.size() < best.size() || (text.size() == best.size() && text < best))) best = text;
   }
   return best;
 }
+
+QStringList Keymap::shortcuts(const QString& action, Mode mode) const {
+  QStringList result;
+  for (auto it = keys_[mode].begin(); it != keys_[mode].end(); ++it) {
+    if (it.value() != action) continue;
+    QStringList parts;
+    for (const int key : it.key()) {
+      const int plain = key & ~int(Qt::ShiftModifier);
+      const bool letter = plain >= Qt::Key_A && plain <= Qt::Key_Z;
+      // Single keys are shown as they are typed: k, or K with Shift.
+      const auto text = QKeySequence(key).toString(QKeySequence::NativeText);
+      parts.append(!letter ? text : key == plain ? QString(QChar(plain)).toLower() : QString(QChar(plain)));
+    }
+    result.append(parts.join(' '));
+  }
+  std::sort(result.begin(), result.end(), [](const QString& a, const QString& b) { return a.size() != b.size() ? a.size() < b.size() : a < b; });
+  return result;
+}
+
+QString Keymap::shortcut(const QString& action, Mode mode) const { return shortcuts(action, mode).value(0); }
