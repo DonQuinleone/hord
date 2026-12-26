@@ -55,6 +55,7 @@ class Session : public QObject {
   void report(const QByteArray& bytes);
   void resize(const hord::Size& size);
   void close();
+  void leaveRunning();
   void setCurrent(bool current);
 
  signals:

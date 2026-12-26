@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Builds and opens Hord Dev, a separate copy that follows changes to the source.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+[ -d .deps/libghostty ] || scripts/libghostty.sh
+cmake -S . -B build-dev -DHORD_DEV=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo >/dev/null
+cmake --build build-dev --parallel --target hord-dev
+
+if [ "$(uname -s)" = Darwin ]; then
+  open "build-dev/dev/Hord Dev.app"
+else
+  setsid build-dev/dev/hord-dev >/dev/null 2>&1 &
+fi

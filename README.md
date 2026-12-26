@@ -27,6 +27,14 @@ open build/Hord.app   # on macOS
 build/hord            # on Linux
 ```
 
+## Develop
+
+```bash
+scripts/dev
+```
+
+This opens Hord Dev, a separate copy with its own settings and terminals, so it can sit beside the installed one. Changes to the QML appear in the open window when you save them. Changes to the C++ are built in the background, and Cmd+Shift+U (Ctrl+Shift+U on Linux) then swaps in the new build while your terminals carry on.
+
 ## Licence
 
 MIT. The terminal engine is [libghostty-vt](https://ghostty.org), also MIT. The themes come from [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), under [its licence](src/app/themes/LICENSE).

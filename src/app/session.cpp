@@ -117,6 +117,7 @@ void Session::launch() {
   host.setWorkingDirectory(folder.isDir() ? spec_.folder : QDir::homePath());
   auto environment = QProcessEnvironment::systemEnvironment();
   if (!environment.contains("LANG") && !environment.contains("LC_ALL")) environment.insert("LANG", QLocale::system().name() + ".UTF-8");
+  environment.remove("HORD_HOME");
   host.setProcessEnvironment(environment);
   host.setStandardInputFile(QProcess::nullDevice());
   host.setStandardOutputFile(QProcess::nullDevice());
@@ -129,6 +130,13 @@ void Session::write(Frame type, std::string_view body) {
   std::string frame;
   appendFrame(frame, type, body);
   socket_.write(frame.data(), static_cast<qint64>(frame.size()));
+}
+
+void Session::leaveRunning() {
+  if (socket_.state() != QLocalSocket::ConnectedState) return;
+  const char keep = 1;
+  write(Frame::Keep, {&keep, 1});
+  socket_.flush();
 }
 
 void Session::sendSettings() {
