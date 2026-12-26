@@ -1,0 +1,299 @@
+#include "app/session.h"
+
+#include "app/shell.h"
+
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QLocale>
+#include <QProcess>
+#include <QStandardPaths>
+
+#include "app/settings.h"
+
+using namespace hord;
+
+namespace {
+
+constexpr int kConnectAttempts = 100;
+constexpr int kConnectInterval = 20;
+constexpr qint64 kWorthMentioning = 5000;
+
+}  // namespace
+
+QString Session::runDirectory() {
+  if (qEnvironmentVariableIsSet("HORD_HOME")) return Settings::directory() + "/run";
+#ifdef Q_OS_MACOS
+  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/hord/run";
+#else
+  return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/hord";
+#endif
+}
+
+Session::Session(Spec spec, Settings* settings, QObject* parent)
+    : QObject(parent), spec_(std::move(spec)), settings_(settings) {
+  retry_.setSingleShot(true);
+  connect(&retry_, &QTimer::timeout, this, &Session::attach);
+  connect(&socket_, &QLocalSocket::connected, this, &Session::sendSettings);
+  connect(&socket_, &QLocalSocket::readyRead, this, &Session::receive);
+  // Being turned away before seeing the terminal is an error, handled below.
+  connect(&socket_, &QLocalSocket::disconnected, this, [this] {
+    if (terminal_) finish();
+  });
+  connect(&socket_, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
+    if (terminal_ || closing_) return;
+    if (!launched_) {
+      if (mayLaunch_) return launch();
+      started_ = false;
+      return;
+    }
+    if (++attempts_ > kConnectAttempts) return finish();
+    retry_.start(kConnectInterval);
+  });
+  connect(settings_, &Settings::changed, this, [this] {
+    if (socket_.state() == QLocalSocket::ConnectedState) sendSettings();
+  });
+}
+
+Session::~Session() {
+  socket_.disconnect(this);
+  if (terminal_) ghostty_terminal_set(terminal_->handle(), GHOSTTY_TERMINAL_OPT_USERDATA, nullptr);
+}
+
+QString Session::socketPath() const { return runDirectory() + "/" + spec_.id; }
+
+void Session::start() {
+  mayLaunch_ = true;
+  if (!started_ || ended_) begin();
+}
+
+void Session::reconnect() {
+  mayLaunch_ = false;
+  begin();
+}
+
+void Session::begin() {
+  started_ = true;
+  const QByteArray directory = QFile::encodeName(runDirectory());
+  QDir().mkpath(runDirectory());
+  struct stat info {};
+  if (lstat(directory.constData(), &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != getuid() ||
+      chmod(directory.constData(), 0700) != 0) {
+    return finish();
+  }
+  ended_ = false;
+  launched_ = false;
+  attempts_ = 0;
+  terminal_.reset();
+  emit replaced();
+  setState({});
+  attach();
+}
+
+void Session::attach() {
+  socket_.abort();
+  reader_ = {};
+  socket_.connectToServer(socketPath());
+}
+
+QStringList Session::program() const {
+  const auto shell = userShell();
+  if (spec_.kind == "shell") return {shell, "-l"};
+  // The login shell sets up PATH and the SSH agent, which an app started from
+  // the desktop does not have.
+  const auto command = spec_.kind == "ssh" ? "ssh " + spec_.command : spec_.command;
+  return {shell, "-l", "-i", "-c", "exec " + command};
+}
+
+void Session::launch() {
+  launched_ = true;
+  QFile::remove(socketPath());
+  QProcess host;
+  host.setProgram(QCoreApplication::applicationDirPath() + "/hord-host");
+  host.setArguments((spec_.kind == "ssh" ? QStringList{"--remote"} : QStringList()) + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + program());
+  const QFileInfo folder(spec_.folder);
+  host.setWorkingDirectory(folder.isDir() ? spec_.folder : QDir::homePath());
+  auto environment = QProcessEnvironment::systemEnvironment();
+  if (!environment.contains("LANG") && !environment.contains("LC_ALL")) environment.insert("LANG", QLocale::system().name() + ".UTF-8");
+  host.setProcessEnvironment(environment);
+  host.setStandardInputFile(QProcess::nullDevice());
+  host.setStandardOutputFile(QProcess::nullDevice());
+  host.setStandardErrorFile(QProcess::nullDevice());
+  if (!host.startDetached()) return finish();
+  retry_.start(kConnectInterval);
+}
+
+void Session::write(Frame type, std::string_view body) {
+  std::string frame;
+  appendFrame(frame, type, body);
+  socket_.write(frame.data(), static_cast<qint64>(frame.size()));
+}
+
+void Session::sendSettings() {
+  const char keep = settings_->keepRunning() ? 1 : 0;
+  write(Frame::Keep, {&keep, 1});
+  write(Frame::Colours, encodeColours(settings_->terminalColours()));
+  if (terminal_) {
+    terminal_->setColours(settings_->terminalColours());
+    emit updated();
+  }
+}
+
+void Session::send(const QByteArray& input) {
+  if (ended_) {
+    if (input == "\r") start();
+    return;
+  }
+  if (waiting()) setState({});
+  write(Frame::Input, {input.constData(), static_cast<size_t>(input.size())});
+}
+
+void Session::report(const QByteArray& bytes) {
+  if (!ended_) write(Frame::Report, {bytes.constData(), static_cast<size_t>(bytes.size())});
+}
+
+void Session::resize(const Size& size) {
+  if (sized_ && size.columns == size_.columns && size.rows == size_.rows && size.cellWidth == size_.cellWidth &&
+      size.cellHeight == size_.cellHeight) {
+    return;
+  }
+  size_ = size;
+  sized_ = true;
+  if (socket_.state() == QLocalSocket::ConnectedState) write(Frame::Resize, encodeSize(size));
+}
+
+void Session::close() {
+  closing_ = true;
+  retry_.stop();
+  if (socket_.state() == QLocalSocket::ConnectedState) {
+    write(Frame::End, {});
+    socket_.flush();
+  }
+}
+
+void Session::receive() {
+  const QByteArray bytes = socket_.readAll();
+  const bool ok = reader_.feed({bytes.constData(), static_cast<size_t>(bytes.size())},
+                               [this](Frame type, std::string_view body) { handle(type, body); });
+  if (!ok) return finish();
+  if (!terminal_) return;
+
+  if (terminal_->busy()) {
+    if (!busy_.isValid()) busy_.start();
+  } else if (busy_.isValid()) {
+    if (busy_.elapsed() > kWorthMentioning && !current_ && spec_.kind != "tool") setState(tr("Done"));
+    busy_.invalidate();
+  }
+  emit updated();
+}
+
+void Session::handle(Frame type, std::string_view body) {
+  if (ended_) return;
+  switch (type) {
+    case Frame::State:
+      try {
+        terminal_ = decodeState(body);
+      } catch (const std::exception&) {
+        terminal_.reset();
+      }
+      if (!terminal_) {
+        // Left by another version of Hord. It cannot be shown, so it must not linger.
+        write(Frame::End, {});
+        socket_.flush();
+        return finish();
+      }
+      listen();
+      if (sized_) write(Frame::Resize, encodeSize(size_));
+      emit replaced();
+      emit changed();
+      break;
+    case Frame::Output:
+      if (terminal_) terminal_->write({reinterpret_cast<const uint8_t*>(body.data()), body.size()});
+      break;
+    case Frame::Input:
+      if (terminal_) terminal_->noteInput(body);
+      break;
+    case Frame::Resize:
+      if (Size size; terminal_ && decodeSize(body, size)) {
+        terminal_->resize(size.columns, size.rows, size.cellWidth, size.cellHeight);
+      }
+      break;
+    case Frame::Exit:
+      finish();
+      break;
+    default:
+      break;
+  }
+}
+
+void Session::listen() {
+  auto* handle = terminal_->handle();
+  terminal_->setColours(settings_->terminalColours());
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, this);
+  const GhosttyTerminalTitleChangedFn title = [](GhosttyTerminal, void* self) {
+    emit static_cast<Session*>(self)->changed();
+  };
+  const GhosttyTerminalBellFn bell = [](GhosttyTerminal, void* self) {
+    auto* session = static_cast<Session*>(self);
+    if (session->spec_.kind == "tool") session->setState(tr("Waiting"));
+    else if (!session->current_) session->setState(tr("Bell"));
+  };
+  const GhosttyTerminalDesktopNotificationFn notify = [](GhosttyTerminal, void* self,
+                                                         const GhosttyTerminalDesktopNotification*) {
+    static_cast<Session*>(self)->setState(tr("Waiting"));
+  };
+  const GhosttyTerminalClipboardWriteFn copy = [](GhosttyTerminal, void* self, const GhosttyClipboardWrite* write) {
+    // Only the terminal in front of you may change your clipboard.
+    const bool allowed = static_cast<Session*>(self)->current_;
+    auto result = allowed ? GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED : GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
+    for (size_t i = 0; allowed && i < write->contents_len; ++i) {
+      const auto& content = write->contents[i];
+      if (!QByteArrayView(content.mime.ptr, content.mime.len).startsWith("text/plain")) continue;
+      emit static_cast<Session*>(self)->clipboard(QString::fromUtf8(reinterpret_cast<const char*>(content.data.ptr), content.data.len));
+      result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
+      break;
+    }
+    GhosttyClipboardWriteReply reply{};
+    reply.size = sizeof reply;
+    reply.result = result;
+    write->reply(write, &reply);
+  };
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, reinterpret_cast<const void*>(title));
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_BELL, reinterpret_cast<const void*>(bell));
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, reinterpret_cast<const void*>(notify));
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, reinterpret_cast<const void*>(copy));
+}
+
+void Session::finish() {
+  if (closing_ || ended_) return;
+  ended_ = true;
+  socket_.abort();
+  busy_.invalidate();
+  setState(tr("Ended"));
+}
+
+QString Session::title() const {
+  GhosttyString title{};
+  if (!terminal_ || ghostty_terminal_get(terminal_->handle(), GHOSTTY_TERMINAL_DATA_TITLE, &title) != GHOSTTY_SUCCESS) return {};
+  return QString::fromUtf8(reinterpret_cast<const char*>(title.ptr), title.len);
+}
+
+void Session::setName(const QString& name) {
+  spec_.name = name;
+  emit changed();
+}
+
+void Session::setCurrent(bool current) {
+  current_ = current;
+  if (current && !ended_ && !waiting()) setState({});
+}
+
+bool Session::waiting() const { return state_ == tr("Waiting"); }
+
+void Session::setState(const QString& state) {
+  if (state_ == state) return;
+  state_ = state;
+  emit changed();
+}

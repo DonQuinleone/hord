@@ -14,10 +14,73 @@ add_library(hord-core STATIC src/core/terminal.cpp src/core/protocol.cpp src/cor
 target_include_directories(hord-core PUBLIC src)
 target_link_libraries(hord-core PUBLIC ghostty-vt::ghostty-vt-static PRIVATE PNG::PNG)
 
-add_executable(hord-host src/host/main.cpp)
+add_executable(hord-host src/host/main.cpp src/host/imagefiles.cpp)
 target_link_libraries(hord-host PRIVATE hord-core)
 if(UNIX AND NOT APPLE)
   target_link_libraries(hord-host PRIVATE util)
+endif()
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Network Quick Test)
+qt_standard_project_setup(REQUIRES 6.8)
+
+qt_add_library(hord-app STATIC)
+if(APPLE)
+  set(menus src/app/qml/MacMenus.qml)
+else()
+  set(menus src/app/qml/WindowMenus.qml)
+endif()
+qt_add_qml_module(hord-app
+  URI Hord
+  OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hord
+  SOURCES
+    src/app/hosts.cpp src/app/hosts.h
+    src/app/keymap.cpp src/app/keymap.h
+    src/app/keys.cpp src/app/keys.h
+    src/app/session.cpp src/app/session.h
+    src/app/settings.cpp src/app/settings.h
+    src/app/shell.cpp src/app/shell.h
+    src/app/switcher.cpp src/app/switcher.h
+    src/app/terminalview.cpp src/app/terminalview.h
+    src/app/window.cpp src/app/window.h
+    src/app/workspace.cpp src/app/workspace.h
+  QML_FILES
+    src/app/qml/Choice.qml
+    src/app/qml/Field.qml
+    src/app/qml/GuideWindow.qml
+    src/app/qml/Icon.qml
+    src/app/qml/Main.qml
+    ${menus}
+    src/app/qml/ProjectList.qml
+    src/app/qml/PushButton.qml
+    src/app/qml/SearchBox.qml
+    src/app/qml/SettingsWindow.qml
+    src/app/qml/ShortcutList.qml
+    src/app/qml/StatusBar.qml
+    src/app/qml/menus.js
+)
+qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
+qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps
+  FILES src/app/keymaps/standard.json src/app/keymaps/vim.json src/app/keymaps/emacs.json src/app/keymaps/tmux.json)
+target_include_directories(hord-app PUBLIC src src/app)
+target_link_libraries(hord-app PUBLIC hord-core Qt6::Quick Qt6::Network)
+
+qt_add_executable(hord src/app/main.cpp)
+target_link_libraries(hord PRIVATE hord-app hord-appplugin)
+add_dependencies(hord hord-host)
+if(APPLE)
+  set(icon ${CMAKE_SOURCE_DIR}/packaging/Hord.icns)
+  target_sources(hord PRIVATE ${icon})
+  set_source_files_properties(${icon} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  set_target_properties(hord PROPERTIES
+    MACOSX_BUNDLE TRUE
+    OUTPUT_NAME Hord
+    MACOSX_BUNDLE_BUNDLE_NAME Hord
+    MACOSX_BUNDLE_GUI_IDENTIFIER io.github.donquinleone.hord
+    MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
+    MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
+    MACOSX_BUNDLE_ICON_FILE Hord.icns)
+  add_custom_command(TARGET hord POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:hord-host> $<TARGET_FILE_DIR:hord>)
 endif()
 
 enable_testing()
@@ -25,6 +88,19 @@ add_executable(terminal-test tests/terminal_test.cpp)
 target_link_libraries(terminal-test PRIVATE hord-core)
 add_test(NAME terminal COMMAND terminal-test)
 
+add_executable(images-test tests/images_test.cpp src/host/imagefiles.cpp)
+target_include_directories(images-test PRIVATE src)
+add_test(NAME images COMMAND images-test)
+
 add_executable(host-test tests/host_test.cpp)
 target_link_libraries(host-test PRIVATE hord-core)
 add_test(NAME host COMMAND host-test $<TARGET_FILE:hord-host>)
+
+qt_add_executable(window-test tests/window_test.cpp)
+target_link_libraries(window-test PRIVATE hord-app hord-appplugin Qt6::Test)
+add_dependencies(window-test hord-host)
+foreach(case jumpsAndCopies hasVimKeys choosesFromTheCommandList opensHostsAndTools organisesProjects
+    keepsTerminalsRunning endsKeptTerminalsNobodyOpened asksBeforeAPasteThatRuns hasSettings hasMenusInTheWindow changesShortcuts drawsImages drawsTheDesign restartsEndedTerminals keepsBrokenSettings keymapsAreValid readsHosts)
+  add_test(NAME ${case} COMMAND window-test ${case})
+  set_tests_properties(${case} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+endforeach()

@@ -44,7 +44,6 @@ class Window {
   }
 
   void type(std::string_view keys) {
-    terminal->noteInput(keys);
     send(Frame::Input, keys);
   }
 
@@ -53,7 +52,7 @@ class Window {
     type(command);
     EXPECT_EQ(waitFor([&] { return cursorColumn() == 5 + command.size(); }), true);
     type("\r");
-    EXPECT_EQ(waitFor([&] { return terminal->commands().size() == before + 1 && cursorColumn() == 5; }), true);
+    EXPECT_EQ(waitFor([&] { return terminal->commands().size() == before + 1 && !terminal->busy() && cursorColumn() == 5; }), true);
   }
 
   uint16_t cursorColumn() const {
@@ -77,6 +76,7 @@ class Window {
       reader_.feed({buffer, static_cast<size_t>(n)}, [&](Frame type, std::string_view body) {
         if (type == Frame::State) terminal = decodeState(body);
         if (type == Frame::Output) terminal->write({reinterpret_cast<const uint8_t*>(body.data()), body.size()});
+        if (type == Frame::Input) terminal->noteInput(body);
         if (type == Frame::Exit) exitCode = static_cast<uint8_t>(body.front());
       });
     }
@@ -152,6 +152,19 @@ void endsWithTheWindow(const char* host) {
   EXPECT_EQ(session.gone(), true);
 }
 
+void leavesRoomForItsReplacement(const char* host) {
+  Session session(host, "c", {"sh", "-c", "trap '' HUP; echo ready; sleep 1"});
+  {
+    Window window(session.path);
+    EXPECT_EQ(window.waitFor([&] { return window.cursorColumn() == 0 && window.terminal->commands().empty(); }), true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  EXPECT_EQ(access(session.path.c_str(), F_OK), -1);
+  EXPECT_EQ(waitpid(session.pid, nullptr, WNOHANG), 0);
+  EXPECT_EQ(session.gone(), true);
+}
+
 void carriesHeavyOutput(const char* host) {
   Session session(host, "c");
   Window window(session.path);
@@ -184,6 +197,7 @@ void worksInShell(const char* host, const char* nested) {
 
 int main(int, char** argv) {
   survivesTheWindow(argv[1]);
+  leavesRoomForItsReplacement(argv[1]);
   endsWithTheWindow(argv[1]);
   carriesHeavyOutput(argv[1]);
   for (const auto& [shell, command] : std::vector<std::pair<std::string, const char*>>{

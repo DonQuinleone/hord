@@ -12,10 +12,25 @@ jobs:
   test:
     strategy:
       matrix:
-        os: [macos-latest, ubuntu-24.04-arm]
+        include:
+          - os: macos-latest
+          # Ubuntu 24.04 has no Qt 6.8.
+          - os: ubuntu-24.04-arm
+            container: debian:trixie
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
     steps:
+      - if: runner.os == 'Linux'
+        run: >-
+          apt-get update && apt-get install -y --no-install-recommends
+          ca-certificates cmake curl fish fonts-dejavu-core g++ git libpng-dev ninja-build pkg-config
+          qml6-module-qtquick qml6-module-qtquick-controls qml6-module-qtquick-shapes qml6-module-qtquick-window qt6-declarative-dev xz-utils zsh
+      - if: runner.os == 'macOS'
+        run: brew install --quiet ninja qtdeclarative
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
         id: libghostty
@@ -24,8 +39,6 @@ jobs:
           key: libghostty-${{ matrix.os }}-${{ hashFiles('scripts/*') }}
       - if: steps.libghostty.outputs.cache-hit != 'true'
         run: scripts/libghostty.sh
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpng-dev zsh fish
-      - run: cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
-      - run: cmake --build build -j4
-      - run: ctest --test-dir build --output-on-failure
+      - run: cmake -G Ninja -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - run: cmake --build build
+      - run: ctest --test-dir build -j4 --output-on-failure

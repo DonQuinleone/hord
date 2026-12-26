@@ -40,6 +40,34 @@ bool decodeSize(std::string_view body, Size& size) {
   return true;
 }
 
+std::string encodeColours(const Colours& colours) {
+  std::string out(1, colours.dark ? 1 : 0);
+  const auto put = [&](GhosttyColorRgb c) {
+    for (const uint8_t part : {c.r, c.g, c.b}) out.push_back(static_cast<char>(part));
+  };
+  put(colours.background);
+  put(colours.foreground);
+  put(colours.cursor);
+  for (const auto& colour : colours.palette) put(colour);
+  return out;
+}
+
+bool decodeColours(std::string_view body, Colours& colours) {
+  if (body.size() != 1 + 3 * (3 + colours.palette.size())) return false;
+  colours.dark = body.front() != 0;
+  body.remove_prefix(1);
+  const auto take = [&] {
+    const GhosttyColorRgb c{static_cast<uint8_t>(body[0]), static_cast<uint8_t>(body[1]), static_cast<uint8_t>(body[2])};
+    body.remove_prefix(3);
+    return c;
+  };
+  colours.background = take();
+  colours.foreground = take();
+  colours.cursor = take();
+  for (auto& colour : colours.palette) colour = take();
+  return true;
+}
+
 std::string encodeState(const Terminal& terminal) {
   const auto marks = terminal.savedMarks();
   const auto snapshot = terminal.snapshot();

@@ -135,6 +135,9 @@ void runningCommandKeepsItsLastLine() {
   terminal.noteInput("\r");
   feed(terminal, "\r\nstarting\r\n 42% done");
   EXPECT_EQ(terminal.output(0), "starting\n 42% done");
+  EXPECT_EQ(terminal.busy(), true);
+  feed(terminal, "\r100% done\r\n$ ");
+  EXPECT_EQ(terminal.busy(), false);
 }
 
 void pastedNewlinesAreOneCommand() {

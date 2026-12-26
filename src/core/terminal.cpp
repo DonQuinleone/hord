@@ -6,7 +6,8 @@
 namespace hord {
 namespace {
 
-constexpr size_t kScrollbackBytes = 64 * 1024 * 1024;
+constexpr size_t kScrollbackBytes = 128 * 1024 * 1024;
+constexpr uint64_t kImageBytes = 256 * 1024 * 1024;
 constexpr size_t kContinuationBytes = 1024 * 1024;
 constexpr std::string_view kPasteStart = "\x1b[200~";
 constexpr std::string_view kPasteEnd = "\x1b[201~";
@@ -50,6 +51,7 @@ Terminal::~Terminal() {
 void Terminal::configure() {
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &kScrollbackBytes);
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &kContinuationBytes);
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &kImageBytes);
 }
 
 void Terminal::write(std::span<const uint8_t> output) {
@@ -58,6 +60,16 @@ void Terminal::write(std::span<const uint8_t> output) {
 
 void Terminal::resize(uint16_t columns, uint16_t rows, uint32_t cellWidth, uint32_t cellHeight) {
   check(ghostty_terminal_resize(terminal_, columns, rows, cellWidth, cellHeight), "cannot resize");
+}
+
+void Terminal::setColours(const Colours& colours) {
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_BACKGROUND, &colours.background);
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_FOREGROUND, &colours.foreground);
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_CURSOR, &colours.cursor);
+  std::array<GhosttyColorRgb, 256> palette;
+  ghostty_color_palette_default(palette.data());
+  std::copy(colours.palette.begin(), colours.palette.end(), palette.begin());
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data());
 }
 
 void Terminal::noteInput(std::string_view input) {
@@ -159,7 +171,16 @@ std::string Terminal::text(GhosttyPointCoordinate from, GhosttyPointCoordinate t
   if (ghostty_terminal_grid_ref(terminal_, point, &selection.start) != GHOSTTY_SUCCESS) return {};
   point.value.coordinate = to;
   if (ghostty_terminal_grid_ref(terminal_, point, &selection.end) != GHOSTTY_SUCCESS) return {};
+  return text(selection);
+}
 
+std::string Terminal::selectedText() const {
+  GhosttySelection selection{};
+  if (ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
+  return text(selection);
+}
+
+std::string Terminal::text(const GhosttySelection& selection) const {
   GhosttyFormatter formatter = nullptr;
   if (ghostty_formatter_terminal_new(nullptr, &formatter, terminal_) != GHOSTTY_SUCCESS) return {};
   const bool unwrap = true;
@@ -201,34 +222,47 @@ std::vector<Command> Terminal::commands() const {
   const uint16_t lastColumn = get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1;
   std::vector<Command> result;
   for (const auto& at : entered()) {
-    result.push_back({firstRow(at.y), text(at, {lastColumn, lastRow(at.y)})});
+    const auto last = lastRow(at.y);
+    result.push_back({firstRow(at.y), at, last, text(at, {lastColumn, last})});
   }
   return result;
+}
+
+uint32_t Terminal::endRow(const std::vector<GhosttyPointCoordinate>& marks, size_t command) const {
+  if (command + 1 < marks.size()) return firstRow(marks[command + 1].y);
+  // Leave out the cursor's row when it is the next prompt, but keep it when
+  // the command is still running and part way through a line.
+  const auto at = marks[command];
+  const uint32_t row = firstRow(cursor().y);
+  if (row > at.y) {
+    const auto prompt = lineBefore(at);
+    const auto current = lineBefore(cursor());
+    if (blank(current) || (!prompt.empty() && prompt.back() == current.back())) return row;
+  }
+  return cursor().y + 1;
+}
+
+uint32_t Terminal::endRow(size_t command) const {
+  const auto marks = entered();
+  return command < marks.size() ? endRow(marks, command) : 0;
+}
+
+bool Terminal::busy() const {
+  const auto marks = entered();
+  if (marks.empty()) return false;
+  if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return true;
+  const auto prompt = lineBefore(marks.back());
+  const auto current = lineBefore(cursor());
+  return firstRow(cursor().y) <= marks.back().y || blank(current) || prompt.empty() || prompt.back() != current.back();
 }
 
 std::string Terminal::output(size_t command, bool includeCommand) const {
   const auto marks = entered();
   if (command >= marks.size()) return {};
-  const uint16_t lastColumn = get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1;
-  const auto at = marks[command];
-  const uint32_t begin = includeCommand ? firstRow(at.y) : lastRow(at.y) + 1;
-
-  uint32_t end;
-  if (command + 1 < marks.size()) {
-    end = firstRow(marks[command + 1].y);
-  } else {
-    // Leave out the cursor's row when it is the next prompt, but keep it when
-    // the command is still running and part way through a line.
-    const uint32_t row = firstRow(cursor().y);
-    end = cursor().y + 1;
-    if (row > at.y) {
-      const auto prompt = lineBefore(at);
-      const auto current = lineBefore(cursor());
-      if (blank(current) || (!prompt.empty() && prompt.back() == current.back())) end = row;
-    }
-  }
+  const uint32_t begin = includeCommand ? firstRow(marks[command].y) : lastRow(marks[command].y) + 1;
+  const uint32_t end = endRow(marks, command);
   if (end <= begin) return {};
-  return text({0, begin}, {lastColumn, end - 1});
+  return text({0, begin}, {static_cast<uint16_t>(get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1), end - 1});
 }
 
 std::vector<uint8_t> Terminal::snapshot() const {

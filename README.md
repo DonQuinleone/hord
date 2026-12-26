@@ -2,17 +2,28 @@
 
 A keyboard-first terminal for macOS and Linux that remembers where you ran each command, so you can jump back to it and copy its output. It works in any SSH session, with nothing installed on the server.
 
-Hord is in early development and has no window yet.
+![Hord showing two projects, with one command and its output highlighted](docs/images/command-dark.png)
+
+- Jump between commands and copy their output from the keyboard, with standard, Vim, Emacs or tmux shortcuts.
+- Group terminals into coloured projects.
+- Open hosts from your SSH config, known hosts and Ansible inventories.
+- Run Claude Code, Codex and other AI tools as terminals, and see which one is waiting for you.
+- Leave terminals running when the window closes, if you want to.
+- See pictures through the kitty graphics protocol.
+
+The [guide](docs/guide.md) covers everything. Hord is in early development.
 
 ## Build
 
-You need CMake 3.28, a C++20 compiler, libpng and curl.
+You need CMake 3.28, a C++20 compiler, Qt 6.8 with Qt Quick, libpng and curl.
 
 ```bash
 scripts/libghostty.sh
 cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build
-ctest --test-dir build --output-on-failure
+ctest --test-dir build -j4 --output-on-failure
+open build/Hord.app   # on macOS
+build/hord            # on Linux
 ```
 
 ## Licence

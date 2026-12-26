@@ -1,0 +1,32 @@
+{
+  "terminal": {
+    "Ctrl+B Ctrl+B": "send-prefix",
+    "Ctrl+B [": "command-mode",
+    "Ctrl+B ]": "paste",
+    "Ctrl+B c": "new-shell",
+    "Ctrl+B &": "close-terminal",
+    "Ctrl+B n": "next-terminal",
+    "Ctrl+B p": "previous-terminal",
+    "Ctrl+B )": "next-project",
+    "Ctrl+B (": "previous-project",
+    "Ctrl+B ,": "rename",
+    "Ctrl+B w": "search",
+    "Ctrl+B s": "toggle-projects",
+    "Ctrl+B 1": "terminal-1", "Ctrl+B 2": "terminal-2", "Ctrl+B 3": "terminal-3",
+    "Ctrl+B 4": "terminal-4", "Ctrl+B 5": "terminal-5", "Ctrl+B 6": "terminal-6",
+    "Ctrl+B 7": "terminal-7", "Ctrl+B 8": "terminal-8", "Ctrl+B 9": "terminal-9"
+  },
+  "command": {
+    "k": "previous-command",
+    "j": "next-command",
+    "K": "extend-previous",
+    "J": "extend-next",
+    "Space": "extend",
+    "Ctrl+U": "half-page-up",
+    "Ctrl+D": "half-page-down",
+    "g": "first-command",
+    "G": "last-command",
+    "/": "commands",
+    "q": "terminal-mode"
+  }
+}

@@ -1,4 +1,5 @@
 #include <cerrno>
+#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -21,26 +22,37 @@
 
 #include "core/png.h"
 #include "core/protocol.h"
+#include "host/imagefiles.h"
 
 using namespace hord;
 
 namespace {
 
+using Clock = std::chrono::steady_clock;
+
+constexpr auto kFirstWindowTimeout = std::chrono::seconds(30);
+constexpr size_t kMaxOutputFrame = 1024 * 1024;
 constexpr size_t kMaxBacklog = 4 * 1024 * 1024;
 
 struct Host {
   Terminal terminal;
+  std::string path;
   int pty = -1;
   int listener = -1;
   int client = -1;
   pid_t child = -1;
   bool keep = false;
   bool ending = false;
+  bool attached = false;
+  bool dark = true;
+  bool remote = false;
+  Size size;
   std::string toClient;
   std::string toPty;
   FrameReader reader;
+  ImageFiles images;
 
-  explicit Host(const Size& size) : terminal(size.columns, size.rows) {}
+  explicit Host(const Size& initial) : terminal(initial.columns, initial.rows), size(initial) {}
 };
 
 void nonBlocking(int fd) {
@@ -68,17 +80,19 @@ int listenOn(const std::string& path) {
 
 // Moves what it can and keeps the rest. Returns false once the other end has gone.
 bool drain(int fd, std::string& bytes) {
-  while (!bytes.empty()) {
-    const ssize_t n = write(fd, bytes.data(), bytes.size());
+  size_t sent = 0;
+  bool open = true;
+  while (sent < bytes.size()) {
+    const ssize_t n = write(fd, bytes.data() + sent, bytes.size() - sent);
     if (n > 0) {
-      bytes.erase(0, static_cast<size_t>(n));
-    } else if (n < 0 && errno == EINTR) {
-      continue;
-    } else {
-      return n < 0 && errno == EAGAIN;
+      sent += static_cast<size_t>(n);
+    } else if (n == 0 || errno != EINTR) {
+      open = n < 0 && errno == EAGAIN;
+      break;
     }
   }
-  return true;
+  bytes.erase(0, sent);
+  return open;
 }
 
 void dropClient(Host& host) {
@@ -95,6 +109,7 @@ void handle(Host& host, Frame type, std::string_view body) {
     case Frame::Input:
       host.terminal.noteInput(body);
       host.toPty.append(body);
+      appendFrame(host.toClient, Frame::Input, body);
       break;
     case Frame::Report:
       host.toPty.append(body);
@@ -106,6 +121,15 @@ void handle(Host& host, Frame type, std::string_view body) {
       winsize window{size.rows, size.columns, static_cast<unsigned short>(size.columns * size.cellWidth),
                      static_cast<unsigned short>(size.rows * size.cellHeight)};
       ioctl(host.pty, TIOCSWINSZ, &window);
+      host.size = size;
+      appendFrame(host.toClient, Frame::Resize, body);
+      break;
+    }
+    case Frame::Colours: {
+      Colours colours;
+      if (!decodeColours(body, colours)) break;
+      host.dark = colours.dark;
+      host.terminal.setColours(colours);
       break;
     }
     case Frame::Keep:
@@ -119,8 +143,9 @@ void handle(Host& host, Frame type, std::string_view body) {
   }
 }
 
-int run(Host& host) {
+void run(Host& host) {
   char buffer[65536];
+  const auto deadline = Clock::now() + kFirstWindowTimeout;
   while (!host.ending) {
     pollfd fds[3] = {
         {host.listener, POLLIN, 0},
@@ -132,9 +157,21 @@ int run(Host& host) {
       fds[1].events |= POLLOUT;
     }
     if (!host.toClient.empty()) fds[2].events |= POLLOUT;
-    if (poll(fds, 3, -1) < 0) {
+    int timeout = -1;
+    if (!host.attached) {
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now()).count();
+      if (left <= 0) {
+        // The window that started this has gone without ever connecting.
+        host.ending = true;
+        break;
+      }
+      timeout = static_cast<int>(left);
+    }
+    const int ready = poll(fds, 3, timeout);
+    if (ready < 0) {
       if (errno == EINTR) continue;
-      return 1;
+      host.ending = true;
+      break;
     }
 
     if (fds[2].revents & (POLLIN | POLLHUP | POLLERR)) {
@@ -148,15 +185,20 @@ int run(Host& host) {
     if (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) {
       const ssize_t n = read(host.pty, buffer, sizeof buffer);
       if (n > 0) {
-        host.terminal.write({reinterpret_cast<const uint8_t*>(buffer), static_cast<size_t>(n)});
-        if (host.client >= 0) appendFrame(host.toClient, Frame::Output, {buffer, static_cast<size_t>(n)});
+        const std::string_view bytes(buffer, static_cast<size_t>(n));
+        // A picture's name means nothing here when the program is on another host.
+        const auto output = host.remote ? std::string(bytes) : host.images.feed(bytes);
+        host.terminal.write({reinterpret_cast<const uint8_t*>(output.data()), output.size()});
+        for (size_t at = 0; host.client >= 0 && at < output.size(); at += kMaxOutputFrame) {
+          appendFrame(host.toClient, Frame::Output, std::string_view(output).substr(at, kMaxOutputFrame));
+        }
       } else if (!(n < 0 && (errno == EAGAIN || errno == EINTR))) {
         break;
       }
     }
     if (!host.toPty.empty() && !drain(host.pty, host.toPty)) break;
 
-    if (fds[0].revents & POLLIN) {
+    if (!host.ending && fds[0].revents & POLLIN) {
       const int next = accept(host.listener, nullptr, nullptr);
       if (next >= 0) {
         const bool keep = host.keep;
@@ -165,12 +207,17 @@ int run(Host& host) {
         host.keep = keep;
         nonBlocking(next);
         host.client = next;
+        host.attached = true;
         appendFrame(host.toClient, Frame::State, encodeState(host.terminal));
       }
     }
     if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
   }
 
+  // The program can take its time to end. Until then a new window must not find
+  // this terminal, and afterwards the path may belong to its replacement.
+  unlink(host.path.c_str());
+  close(host.listener);
   if (host.ending) kill(-host.child, SIGHUP);
   close(host.pty);
   int status = 0;
@@ -182,15 +229,19 @@ int run(Host& host) {
     fcntl(host.client, F_SETFL, 0);
     drain(host.client, host.toClient);
   }
-  return 0;
 }
 
 }  // namespace
 
-// hord-host SOCKET COLUMNS ROWS PROGRAM [ARGUMENT...]
+// hord-host [--remote] SOCKET COLUMNS ROWS PROGRAM [ARGUMENT...]
 int main(int argc, char** argv) {
+  const bool remote = argc > 1 && std::string_view(argv[1]) == "--remote";
+  if (remote) {
+    --argc;
+    ++argv;
+  }
   if (argc < 5) {
-    std::fprintf(stderr, "usage: hord-host socket columns rows program [argument...]\n");
+    std::fprintf(stderr, "usage: hord-host [--remote] socket columns rows program [argument...]\n");
     return 2;
   }
   const std::string path = argv[1];
@@ -201,6 +252,8 @@ int main(int argc, char** argv) {
 
   installPngDecoder();
   Host host(size);
+  host.remote = remote;
+  host.path = path;
   host.listener = listenOn(path);
   if (host.listener < 0) {
     std::perror("hord-host: cannot listen");
@@ -236,7 +289,18 @@ int main(int argc, char** argv) {
   };
   ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(reply));
 
-  const int status = run(host);
-  unlink(path.c_str());
-  return status;
+  const GhosttyTerminalSizeFn sizeReport = [](GhosttyTerminal, void* userdata, GhosttySizeReportSize* out) {
+    const Size& size = static_cast<Host*>(userdata)->size;
+    *out = {size.rows, size.columns, size.cellWidth, size.cellHeight};
+    return true;
+  };
+  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_SIZE, reinterpret_cast<const void*>(sizeReport));
+  const GhosttyTerminalColorSchemeFn scheme = [](GhosttyTerminal, void* userdata, GhosttyColorScheme* out) {
+    *out = static_cast<Host*>(userdata)->dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT;
+    return true;
+  };
+  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, reinterpret_cast<const void*>(scheme));
+
+  run(host);
+  return 0;
 }

@@ -1,0 +1,20 @@
+{
+  "command": {
+    "p": "previous-command",
+    "n": "next-command",
+    "P": "extend-previous",
+    "N": "extend-next",
+    "Ctrl+Space": "extend",
+    "Alt+W": "copy",
+    "w": "copy",
+    "W": "copy-with-command",
+    "Ctrl+V": "page-down",
+    "Alt+V": "page-up",
+    "Alt+<": "first-command",
+    "Alt+>": "last-command",
+    "Ctrl+S": "commands",
+    "Alt+X": "search",
+    "Ctrl+G": "terminal-mode",
+    "q": "terminal-mode"
+  }
+}

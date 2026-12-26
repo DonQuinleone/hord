@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en-GB" data-theme="dark">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>Hord window</title>
+<style>
+:root{--size:26px;--ground:#1f1f28;--panel:#16161d;--raise:#2a2a37;--line:#54546d;--text:#f2ecd0;--soft:#c8c093;
+--block:#2d3348;--green:#98bb6c;--red:#ff6b76;--amber:#ffb454;--blue:#8fb4f0;--violet:#b8a0e0;
+--web:#5fc9d8;--label:#ff9e64;--home:#a6d06a;--shadow:0 1.2rem 3rem #0009}
+[data-theme=light]{--ground:#fbf8e6;--panel:#ebe5c4;--raise:#fffdf2;--line:#8a8468;--text:#23232f;--soft:#4b4b5c;
+--block:#dde4f2;--green:#3f6318;--red:#a8142a;--amber:#8a4b00;--blue:#1f4f9c;--violet:#5b3a94;
+--web:#00707f;--label:#a84600;--home:#466f0c;--shadow:0 1.2rem 3rem #0004}
+*{box-sizing:border-box;margin:0}
+html{font-size:var(--size)}
+body{height:100vh;overflow:hidden;background:var(--ground);color:var(--text);font:1rem/1.35 system-ui,sans-serif}
+.app{height:100vh;display:grid;grid-template:1fr auto/auto 1fr;--project:var(--web)}
+.side{background:var(--panel);width:13.5rem;padding:.6rem 0;overflow:hidden;border-right:2px solid var(--line)}
+.project{display:flex;align-items:center;gap:.5rem;padding:.35rem .7rem;font-weight:650}
+.swatch{width:.55rem;height:1.25rem;border-radius:.12rem;background:var(--project);flex:none}
+.count{margin-left:auto;color:var(--soft);font-weight:400}
+.term{display:flex;align-items:center;gap:.5rem;padding:.3rem .7rem .3rem 1.2rem;border-left:.35rem solid transparent}
+.term.on{background:var(--project);color:var(--panel);font-weight:650;border-color:var(--project)}
+[data-theme=light] .term.on{color:#fff}
+.term span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.term .state{margin-left:auto;font-size:.8rem}
+svg{width:1.15rem;height:1.15rem;flex:none}
+.main{overflow:hidden;position:relative;display:flex;flex-direction:column}
+.screen{font:1.25rem/1.32 "Hack Nerd Font","Hack",Menlo,"DejaVu Sans Mono",monospace;white-space:pre;overflow:hidden;flex:1;
+display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:.4rem}
+.cmd{padding:0 .7rem;border-left:.4rem solid transparent}
+.cmd.on{background:var(--block);border-color:var(--project)}
+.cmd.on .in{font-weight:700}
+.p{color:var(--home)}.d{color:var(--blue)}.r{color:var(--red)}.a{color:var(--amber)}.v{color:var(--violet)}.s{color:var(--soft)}
+.cur{background:var(--text);color:var(--ground)}
+.bar{grid-column:1/3;display:flex;align-items:center;gap:1.1rem;background:var(--panel);border-top:2px solid var(--line);padding:.35rem .7rem}
+.bar .where{display:flex;align-items:center;gap:.5rem;font-weight:650}
+.bar .end{margin-left:auto;display:flex;gap:1.1rem}
+.pal{position:absolute;inset:1.4rem 8%;height:max-content;max-height:88%;overflow:hidden;background:var(--raise);border:2px solid var(--line);
+border-radius:.5rem;box-shadow:var(--shadow)}
+.find{font-size:1.4rem;padding:.5rem .9rem;border-bottom:2px solid var(--line)}
+.group{padding:.4rem .9rem .1rem;color:var(--soft);font-size:.85rem}
+.row{display:flex;align-items:center;gap:.6rem;padding:.35rem .9rem}
+.row.on{background:var(--text);color:var(--ground);font-weight:650}
+.row .meta{margin-left:auto;color:var(--soft);font-weight:400;white-space:nowrap}
+.row.on .meta{color:inherit}
+.dim .screen{opacity:.35}
+.view{display:none}.view.show{display:grid}
+</style>
+
+<svg width="0" height="0" style="position:absolute"><defs>
+<symbol id="shell" viewBox="0 0 24 24"><path d="M4 6l6 6-6 6M12 18h8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+<symbol id="host" viewBox="0 0 24 24"><path d="M3 5h18v6H3zM3 13h18v6H3zM7 8h.01M7 16h.01" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+<symbol id="claude" viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+<symbol id="codex" viewBox="0 0 24 24"><path d="M12 2.8l8 4.6v9.2l-8 4.6-8-4.6V7.4z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><circle cx="12" cy="12" r="2.6" fill="currentColor"/></symbol>
+</defs></svg>
+
+<div class="app view" id="v1">
+  <nav class="side" data-side="web1"></nav>
+  <div class="main"><div class="screen"><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># <span class="in">uptime</span>
+ 09:14:02 up 41 days,  load average: 0.31</div><div class="cmd on"><span class="p">root@web1</span>:<span class="d">~</span># <span class="in">journalctl -u nginx -n 5</span>
+09:02:11 nginx[812]: <span class="a">upstream timed out</span>
+09:02:11 nginx[812]: <span class="r">502 GET /api/health</span>
+09:03:40 nginx[812]: signal process started
+09:03:41 systemd[1]: Reloaded nginx.service
+09:12:55 nginx[812]: 200 GET /api/health</div><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># <span class="in">systemctl is-active nginx</span>
+active</div><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># <span class="cur"> </span></div></div></div>
+  <div class="bar"><div class="where"><i class="swatch"></i>Web servers</div><div>web1</div><div class="end"><b>Command 2 of 3</b><span>5 lines copied</span></div></div>
+</div>
+
+<div class="app view dim" id="v2">
+  <nav class="side" data-side="web1"></nav>
+  <div class="main"><div class="screen"><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># systemctl is-active nginx
+active</div><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># </div></div>
+  <div class="pal"><div class="find">web<span class="cur"> </span></div>
+    <div class="group">Open</div>
+    <div class="row on"><svg><use href="#host"/></svg>web1<span class="meta">Web servers</span></div>
+    <div class="group">Hosts</div>
+    <div class="row"><svg><use href="#host"/></svg>web2.example.com<span class="meta">Ansible · webservers</span></div>
+    <div class="row"><svg><use href="#host"/></svg>web3.example.com<span class="meta">Ansible · webservers</span></div>
+    <div class="row"><svg><use href="#host"/></svg>staging-web<span class="meta">SSH config</span></div>
+    <div class="group">New terminal in Web servers</div>
+    <div class="row"><svg><use href="#shell"/></svg>Shell</div>
+    <div class="row"><svg><use href="#claude"/></svg>Claude Code</div>
+    <div class="row"><svg><use href="#codex"/></svg>Codex</div>
+  </div></div>
+  <div class="bar"><div class="where"><i class="swatch"></i>Web servers</div><div>web1</div></div>
+</div>
+
+<div class="app view dim" id="v3">
+  <div class="main" style="grid-column:1/3"><div class="screen"><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># systemctl is-active nginx
+active</div><div class="cmd"><span class="p">root@web1</span>:<span class="d">~</span># </div></div>
+  <div class="pal"><div class="find">Commands<span class="cur"> </span></div>
+    <div class="row"><span>systemctl is-active nginx</span><span class="meta">1 line</span></div>
+    <div class="row on"><span>journalctl -u nginx -n 5</span><span class="meta">5 lines</span></div>
+    <div class="row"><span>uptime</span><span class="meta">1 line</span></div>
+    <div class="row"><span>apt list --upgradable</span><span class="meta">38 lines</span></div>
+    <div class="row"><span>df -h</span><span class="meta">9 lines</span></div>
+  </div></div>
+  <div class="bar"><div class="where"><i class="swatch"></i>Web servers</div><div>web1</div></div>
+</div>
+
+<div class="app view" id="v4" style="--project:var(--label)">
+  <div class="main" style="grid-column:1/3"><div class="screen"><div class="cmd"><span class="v">&gt;</span> fix the failing import test
+
+<span class="a">●</span> The date parser drops the time zone.
+  I'll correct it and run the tests.
+
+<span class="a">●</span> Edit <span class="d">importer/dates.py</span>
+  <span class="r">- return parse(value)</span>
+  <span class="p">+ return parse(value, tz=UTC)</span>
+
+<span class="a">●</span> Run <span class="d">pytest tests/test_import.py</span>?
+  <b>1. Yes</b>   2. No
+
+<span class="v">&gt;</span> <span class="cur"> </span></div></div></div>
+  <div class="bar"><div class="where"><i class="swatch"></i>Label site</div><div style="display:flex;gap:.4rem;align-items:center"><svg><use href="#claude"/></svg>importer</div><div class="end"><b>Waiting for you</b></div></div>
+</div>
+
+<script>
+const projects=[["Web servers","web",[["host","web1",""],["host","web2",""],["shell","playbooks","Done"]]],
+["Label site","label",[["claude","importer","Waiting"],["codex","artwork",""],["shell","server",""]]],["Home","home",[["shell","notes",""]]]];
+for(const side of document.querySelectorAll("[data-side]"))side.innerHTML=projects.map(([name,colour,terms])=>
+`<div style="--project:var(--${colour})"><div class="project"><i class="swatch"></i>${name}<span class="count">${terms.length}</span></div>${terms.map(([icon,label,state])=>
+`<div class="term${label===side.dataset.side?" on":""}"><svg><use href="#${icon}"/></svg><span>${label}</span><span class="state">${state}</span></div>`).join("")}</div>`).join("");
+let size=26;
+const show=n=>document.querySelectorAll(".view").forEach(v=>v.classList.toggle("show",v.id==="v"+n));
+const theme=t=>document.documentElement.dataset.theme=t;
+addEventListener("keydown",e=>{
+  if("1234".includes(e.key))show(e.key);
+  if(e.key==="t")theme(document.documentElement.dataset.theme==="dark"?"light":"dark");
+  if(e.key==="="||e.key==="+")size+=2;
+  if(e.key==="-")size-=2;
+  document.documentElement.style.setProperty("--size",size+"px");
+});
+const [view,mode]=location.hash.slice(1).split("-");
+show(view||1);if(mode)theme(mode);
+</script>
+</html>

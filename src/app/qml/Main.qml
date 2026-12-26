@@ -1,0 +1,181 @@
+import QtQuick
+import Hord
+
+Window {
+    id: window
+    required property Settings settings
+    required property Workspace workspace
+    required property Switcher switcher
+    required property string guide
+    // Labels follow the terminal's text size, a little smaller.
+    readonly property real unit: Math.max(13, settings.fontSize * 0.8)
+
+    width: 1200
+    height: 800
+    visible: true
+    color: settings.colours.ground
+    title: workspace.current?.title || workspace.current?.name || "Hord"
+
+    onClosing: Qt.quit()
+
+    // A menu can be used while another window or a text field has the focus.
+    function choose(id) {
+        for (const other of [settingsWindow, guideWindow]) {
+            if (other.active && id === "close-terminal")
+                return other.close();
+        }
+        const field = [window, settingsWindow, guideWindow].find(w => w.active)?.activeFocusItem;
+        if (field && field !== terminal && typeof field[id] === "function")
+            return field[id]();
+        if (searchBox.visible)
+            searchBox.close();
+        run(id);
+    }
+    function run(id) {
+        if (terminal.run(id))
+            return;
+        const number = id.match(/^terminal-(\d)$/);
+        if (number)
+            return workspace.selectTerminal(Number(number[1]));
+        switch (id) {
+        case "search": return searchBox.search("", []);
+        case "confirm-paste": return searchBox.search("paste", []);
+        case "commands": return searchBox.search("commands", terminal.commands());
+        case "theme":
+        case "keymap":
+        case "font":
+        case "hosts":
+        case "keep-running":
+        case "project-colour": return searchBox.search(id, []);
+        case "new-shell": return workspace.newShell();
+        case "close-terminal": return workspace.closeTerminal();
+        case "next-terminal": return workspace.step(1);
+        case "previous-terminal": return workspace.step(-1);
+        case "next-project": return workspace.stepProject(1);
+        case "previous-project": return workspace.stepProject(-1);
+        case "close-project": return workspace.closeProject();
+        case "new-project": return ask(id, qsTr("Project name"), "");
+        case "rename": return workspace.current && ask(id, qsTr("Terminal name"), workspace.current.name);
+        case "rename-project": return ask(id, qsTr("Project name"), workspace.projectName);
+        case "project-folder": return ask(id, qsTr("Project folder"), workspace.projectFolder());
+        case "toggle-projects": settings.showProjects = !settings.showProjects; return;
+        case "bigger": settings.fontSize += 2; return;
+        case "smaller": settings.fontSize -= 2; return;
+        case "normal-size": return settings.resetFontSize();
+        case "refresh-hosts": return workspace.refreshHosts();
+        case "settings": return settingsWindow.open(settingsWindow.section === 2 ? 0 : settingsWindow.section);
+        case "shortcuts": return settingsWindow.open(2);
+        case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
+        case "guide": return guideWindow.open();
+        case "full-screen": return visibility === Window.FullScreen ? showNormal() : showFullScreen();
+        case "minimise": return (settingsWindow.active ? settingsWindow : guideWindow.active ? guideWindow : window).showMinimized();
+        case "quit": return Qt.quit();
+        }
+    }
+    property string asked
+    function ask(id, label, value) {
+        asked = id;
+        searchBox.ask(label, value);
+    }
+
+    Loader {
+        id: menus
+        // Loaded without blocking, for the reason given in window.cpp.
+        asynchronous: true
+        width: parent.width
+        Component.onCompleted: {
+            if (Qt.platform.os !== "osx")
+                return setSource("WindowMenus.qml", { settings: window.settings, workspace: window.workspace, unit: Qt.binding(() => window.unit) });
+            // The menu bar at the top of the screen.
+            if (Qt.platform.pluginName === "cocoa")
+                menus.macMenus = Qt.createComponent("MacMenus.qml", Component.Asynchronous);
+        }
+        property Component macMenus
+        readonly property bool ready: macMenus?.status === Component.Ready
+        onReadyChanged: macMenus.createObject(window, { settings: window.settings, workspace: window.workspace }).chosen.connect(window.choose)
+        onLoaded: item.chosen.connect(window.choose)
+    }
+    SettingsWindow {
+        id: settingsWindow
+        objectName: "settings"
+        settings: window.settings
+        workspace: window.workspace
+        switcher: window.switcher
+        unit: window.unit
+        onFileWanted: window.run("settings-file")
+    }
+    GuideWindow {
+        id: guideWindow
+        objectName: "guide"
+        settings: window.settings
+        unit: window.unit
+        text: window.guide
+    }
+
+    TerminalView {
+        id: terminal
+        objectName: "terminal"
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
+        session: window.workspace.current
+        settings: window.settings
+        accent: window.settings.projectColours[window.workspace.projectColour]
+        opacity: searchBox.visible ? 0.35 : 1
+        focus: true
+        onAction: id => window.run(id)
+        onMessage: text => status.message = text
+        onSessionChanged: status.message = ""
+        Accessible.role: Accessible.Terminal
+        Accessible.name: window.workspace.current?.name ?? ""
+    }
+    ProjectList {
+        id: projects
+        objectName: "projects"
+        visible: window.settings.showProjects
+        width: visible ? Math.min(window.unit * 13.5, window.width * 0.4) : 0
+        anchors { left: parent.left; top: menus.bottom; bottom: status.top }
+        settings: window.settings
+        workspace: window.workspace
+        unit: window.unit
+        onChosen: terminal.forceActiveFocus()
+    }
+    StatusBar {
+        id: status
+        objectName: "status"
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        settings: window.settings
+        workspace: window.workspace
+        terminal: terminal
+        unit: window.unit
+        onChosen: id => window.run(id)
+    }
+    SearchBox {
+        id: searchBox
+        objectName: "search"
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
+        settings: window.settings
+        switcher: window.switcher
+        unit: window.unit
+        onClosed: terminal.forceActiveFocus()
+        onAnswered: text => {
+            switch (window.asked) {
+            case "new-project": return window.workspace.newProject(text);
+            case "rename": return window.workspace.rename(text);
+            case "rename-project": return window.workspace.renameProject(text);
+            case "project-folder": return window.workspace.setProjectFolder(text);
+            }
+        }
+    }
+    Connections {
+        target: window.switcher
+        function onAction(id) { window.run(id); }
+        function onCommand(index) { terminal.showCommand(index); }
+    }
+    Connections {
+        target: window.workspace
+        function onMessage(text) { status.message = text; }
+    }
+    Connections {
+        target: window.settings
+        function onProblem(text) { status.message = text; }
+    }
+}
