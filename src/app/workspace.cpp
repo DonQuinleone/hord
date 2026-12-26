@@ -14,6 +14,7 @@
 
 namespace {
 
+constexpr int kSaveAfter = 200;
 constexpr int kColours = 8;
 
 const QList<Tool> kKnownTools = {
@@ -27,6 +28,9 @@ QString newId() { return QString::number(QRandomGenerator::system()->generate64(
 
 Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(parent), settings_(settings), hosts_(this) {
   connect(&hosts_, &HostList::problem, this, &Workspace::message);
+  save_.setSingleShot(true);
+  save_.setInterval(kSaveAfter);
+  connect(&save_, &QTimer::timeout, this, &Workspace::save);
   load();
   if (projects_.empty()) {
     projects_.push_back({tr("Home"), 0, {}, {}});
@@ -35,8 +39,12 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   findTools();
   refreshHosts();
   inventories_ = settings_->ansible();
+  ownTools_ = settings_->tools();
   connect(settings_, &Settings::changed, this, [this] {
-    emit toolsChanged();
+    if (ownTools_ != settings_->tools()) {
+      ownTools_ = settings_->tools();
+      emit toolsChanged();
+    }
     if (inventories_ == settings_->ansible()) return;
     inventories_ = settings_->ansible();
     refreshHosts();
@@ -145,7 +153,7 @@ void Workspace::changeRows() {
   beginResetModel();
   endResetModel();
   emit currentChanged();
-  save();
+  save_.start();
 }
 
 Workspace::Place Workspace::at(int row) const {

@@ -10,6 +10,7 @@
 #include <QLocale>
 #include <QProcess>
 #include <QStandardPaths>
+#include <utility>
 
 #include "app/settings.h"
 
@@ -20,6 +21,7 @@ namespace {
 constexpr int kConnectAttempts = 100;
 constexpr int kConnectInterval = 20;
 constexpr qint64 kWorthMentioning = 5000;
+constexpr int kLookEvery = 100;
 
 }  // namespace
 
@@ -36,7 +38,10 @@ Session::Session(Spec spec, Settings* settings, QObject* parent)
     : QObject(parent), spec_(std::move(spec)), settings_(settings) {
   retry_.setSingleShot(true);
   connect(&retry_, &QTimer::timeout, this, &Session::attach);
-  connect(&socket_, &QLocalSocket::connected, this, &Session::sendSettings);
+  look_.setSingleShot(true);
+  look_.setInterval(kLookEvery);
+  connect(&look_, &QTimer::timeout, this, &Session::lookAtProgress);
+  connect(&socket_, &QLocalSocket::connected, this, &Session::connected);
   connect(&socket_, &QLocalSocket::readyRead, this, &Session::receive);
   // Being turned away before seeing the terminal is an error, handled below.
   connect(&socket_, &QLocalSocket::disconnected, this, [this] {
@@ -108,6 +113,11 @@ QStringList Session::program() const {
 }
 
 void Session::launch() {
+  // A shell that is resized while it starts can draw its prompt twice.
+  if (!sized_) {
+    waitingForSize_ = true;
+    return;
+  }
   launched_ = true;
   QFile::remove(socketPath());
   QProcess host;
@@ -139,10 +149,19 @@ void Session::leaveRunning() {
   socket_.flush();
 }
 
+void Session::connected() {
+  asking_ = false;
+  colours_.clear();
+  sendSettings();
+}
+
 void Session::sendSettings() {
   const char keep = settings_->keepRunning() ? 1 : 0;
   write(Frame::Keep, {&keep, 1});
-  write(Frame::Colours, encodeColours(settings_->terminalColours()));
+  auto colours = encodeColours(settings_->terminalColours());
+  if (colours == colours_) return;
+  colours_ = std::move(colours);
+  write(Frame::Colours, colours_);
   if (terminal_) {
     terminal_->setColours(settings_->terminalColours());
     emit updated();
@@ -163,13 +182,20 @@ void Session::report(const QByteArray& bytes) {
 }
 
 void Session::resize(const Size& size) {
-  if (sized_ && size.columns == size_.columns && size.rows == size_.rows && size.cellWidth == size_.cellWidth &&
-      size.cellHeight == size_.cellHeight) {
-    return;
-  }
+  if (sized_ && size == size_) return;
   size_ = size;
   sized_ = true;
-  if (socket_.state() == QLocalSocket::ConnectedState) write(Frame::Resize, encodeSize(size));
+  if (std::exchange(waitingForSize_, false)) return launch();
+  askForSize();
+}
+
+// One change at a time: wrapping a long history again is slow, and sizes that
+// have already been left behind are not worth it.
+void Session::askForSize() {
+  if (asking_ || !terminal_ || socket_.state() != QLocalSocket::ConnectedState) return;
+  asking_ = true;
+  asked_ = size_;
+  write(Frame::Resize, encodeSize(size_));
 }
 
 void Session::close() {
@@ -188,13 +214,18 @@ void Session::receive() {
   if (!ok) return finish();
   if (!terminal_) return;
 
+  if (!look_.isActive()) look_.start();
+  emit updated();
+}
+
+void Session::lookAtProgress() {
+  if (!terminal_ || ended_) return;
   if (terminal_->busy()) {
     if (!busy_.isValid()) busy_.start();
   } else if (busy_.isValid()) {
     if (busy_.elapsed() > kWorthMentioning && !current_ && spec_.kind != "tool") setState(tr("Done"));
     busy_.invalidate();
   }
-  emit updated();
 }
 
 void Session::handle(Frame type, std::string_view body) {
@@ -213,9 +244,9 @@ void Session::handle(Frame type, std::string_view body) {
         return finish();
       }
       listen();
-      if (sized_) write(Frame::Resize, encodeSize(size_));
+      if (sized_) askForSize();
       emit replaced();
-      emit changed();
+      emit titleChanged();
       break;
     case Frame::Output:
       if (terminal_) terminal_->write({reinterpret_cast<const uint8_t*>(body.data()), body.size()});
@@ -226,6 +257,8 @@ void Session::handle(Frame type, std::string_view body) {
     case Frame::Resize:
       if (Size size; terminal_ && decodeSize(body, size)) {
         terminal_->resize(size.columns, size.rows, size.cellWidth, size.cellHeight);
+        asking_ = false;
+        if (asked_ != size_) askForSize();
       }
       break;
     case Frame::Exit:
@@ -241,7 +274,7 @@ void Session::listen() {
   terminal_->setColours(settings_->terminalColours());
   ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, this);
   const GhosttyTerminalTitleChangedFn title = [](GhosttyTerminal, void* self) {
-    emit static_cast<Session*>(self)->changed();
+    emit static_cast<Session*>(self)->titleChanged();
   };
   const GhosttyTerminalBellFn bell = [](GhosttyTerminal, void* self) {
     auto* session = static_cast<Session*>(self);

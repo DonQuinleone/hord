@@ -22,6 +22,7 @@
 namespace {
 
 constexpr qreal kFontSize = 14;
+constexpr int kSaveAfter = 200;
 #ifdef Q_OS_MACOS
 constexpr bool kMac = true;
 #else
@@ -60,6 +61,9 @@ QString Settings::guide() {
 
 void Settings::spaceOut(QQuickTextDocument* document, qreal unit) {
   auto* text = document->textDocument();
+  // One edit, so that the text is laid out once.
+  QTextCursor all(text);
+  all.beginEditBlock();
   for (auto block = text->begin(); block.isValid(); block = block.next()) {
     QTextCursor cursor(block);
     if (auto* table = cursor.currentTable()) {
@@ -76,11 +80,15 @@ void Settings::spaceOut(QQuickTextDocument* document, qreal unit) {
     format.setBottomMargin(code ? 0 : unit * (block.textList() && block.next().textList() ? 0.3 : 0.7));
     cursor.setBlockFormat(format);
   }
+  all.endEditBlock();
 }
 
 Settings::Settings(QObject* parent) : QObject(parent) {
   // macOS otherwise lets Tab reach only text fields.
   QGuiApplication::styleHints()->setTabFocusBehavior(Qt::TabFocusAllControls);
+  save_.setSingleShot(true);
+  save_.setInterval(kSaveAfter);
+  connect(&save_, &QTimer::timeout, this, &Settings::save);
   QDir().mkpath(directory());
   load();
   auto* watcher = new QFileSystemWatcher({directory()}, this);
@@ -94,6 +102,10 @@ Settings::Settings(QObject* parent) : QObject(parent) {
   connect(watcher, &QFileSystemWatcher::directoryChanged, this, reload);
   connect(watcher, &QFileSystemWatcher::fileChanged, this, reload);
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Settings::changed);
+}
+
+Settings::~Settings() {
+  if (save_.isActive()) save();
 }
 
 void Settings::load() {
@@ -112,10 +124,11 @@ void Settings::load() {
       next = document.object();
     }
   }
+  for (auto it = pending_.begin(); it != pending_.end(); ++it) next[it.key()] = it.value();
   const bool first = keymap_.shortcut("search").isEmpty();
   if (next == values_ && !first) return;
   values_ = next;
-  keymap_.load(keymapName(), values_.value("keys").toObject());
+  loadKeys();
   if (const auto bad = keymap_.problems(); !bad.isEmpty()) emit problem(tr("Unknown shortcut: %1").arg(bad.join(", ")));
   for (const auto& name : {darkTheme(), lightTheme()}) {
     if (!Theme::find(name)) emit problem(tr("Unknown theme: %1").arg(name));
@@ -131,9 +144,20 @@ QJsonValue Settings::value(const QString& key, const QJsonValue& fallback) const
 void Settings::set(const QString& key, const QJsonValue& value) {
   if (values_.value(key) == value) return;
   values_[key] = value;
-  keymap_.load(keymapName(), values_.value("keys").toObject());
+  pending_[key] = value;
+  if (key == "keys" || key == "keymap") loadKeys();
   emit changed();
-  if (!readable_) return;
+  if (readable_) save_.start();
+}
+
+void Settings::loadKeys() {
+  keymap_.load(keymapName(), values_.value("keys").toObject());
+  emit keysChanged();
+}
+
+void Settings::save() {
+  save_.stop();
+  pending_ = {};
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(values_).toJson()) < 0 || !file.commit()) {
     emit problem(tr("Settings file: %1").arg(file.errorString()));

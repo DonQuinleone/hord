@@ -221,9 +221,11 @@ void TerminalView::redraw() {
 }
 
 void TerminalView::refresh() {
-  emit selectionChanged();
+  if (first_ >= 0) {
+    redraw_ = true;
+    emit selectionChanged();
+  }
   emit scrolled();
-  if (first_ >= 0) redraw_ = true;
   update();
 }
 

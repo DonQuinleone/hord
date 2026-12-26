@@ -221,13 +221,16 @@ std::string Terminal::lineBefore(GhosttyPointCoordinate at) const {
 // Bookmarks whose typing was echoed. A password prompt echoes nothing, so it
 // never splits the output of the command that asked for it. This is decided
 // when read because a slow link may echo after Enter is pressed.
+bool Terminal::echoed(GhosttyPointCoordinate at) const {
+  return !blank(text(at, {static_cast<uint16_t>(get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1), lastRow(at.y)}));
+}
+
 std::vector<GhosttyPointCoordinate> Terminal::entered() const {
-  const uint16_t lastColumn = get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1;
   std::vector<GhosttyPointCoordinate> result;
   for (const auto& mark : marks_) {
     const auto at = position(mark);
     if (!at || (!result.empty() && at->y <= result.back().y)) continue;
-    if (!blank(text(*at, {lastColumn, lastRow(at->y)}))) result.push_back(*at);
+    if (echoed(*at)) result.push_back(*at);
   }
   return result;
 }
@@ -262,12 +265,15 @@ uint32_t Terminal::endRow(size_t command) const {
 }
 
 bool Terminal::busy() const {
-  const auto marks = entered();
-  if (marks.empty()) return false;
+  std::optional<GhosttyPointCoordinate> last;
+  for (auto mark = marks_.rbegin(); !last && mark != marks_.rend(); ++mark) {
+    if (const auto at = position(*mark); at && echoed(*at)) last = at;
+  }
+  if (!last) return false;
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return true;
-  const auto prompt = lineBefore(marks.back());
+  const auto prompt = lineBefore(*last);
   const auto current = lineBefore(cursor());
-  return firstRow(cursor().y) <= marks.back().y || blank(current) || prompt.empty() || prompt.back() != current.back();
+  return firstRow(cursor().y) <= last->y || blank(current) || prompt.empty() || prompt.back() != current.back();
 }
 
 std::string Terminal::output(size_t command, bool includeCommand) const {

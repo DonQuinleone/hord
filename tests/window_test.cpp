@@ -367,7 +367,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     App app;
     QTRY_VERIFY(app.atPrompt());
     app.key(Qt::Key_Comma, kMod);
-    auto* window = app.window->findChild<QQuickWindow*>("settings");
+    QPointer window = app.window->findChild<QQuickWindow*>("settings");
     QVERIFY(QTest::qWaitForWindowActive(window));
     const auto press = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, key, modifiers); };
     const auto type = [&](const QString& text) {
@@ -379,6 +379,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     press(Qt::Key_Return);
     QCOMPARE(app.settings.fontSize(), 26);
     QFile saved(app.settings.path());
+    QTRY_VERIFY(saved.exists());
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QVERIFY(!saved.readAll().contains("keys"));
     for (int i = 0; i < 3; ++i) press(Qt::Key_Tab);
@@ -413,12 +414,21 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QVERIFY(app.settings.addTool("Mine", "my-tool --chat").isEmpty());
     QVERIFY(app.workspace.toolNames().contains("Mine"));
     press(Qt::Key_Escape);
-    QTRY_VERIFY(!window->isVisible());
+    QTRY_VERIFY(!window);
 
-    // Edits made in another program apply at once.
+    // Edits made in another program apply at once, and neither side loses a
+    // change made at the same moment.
+    const auto written = [&] {
+      QFile file(app.settings.path());
+      return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    };
+    QTRY_VERIFY(written().contains("my-tool"));
+    app.settings.setOptionAsAlt("both");
     writeFile(app.settings.path(), R"({"theme": "dark", "fontSize": 20, "ansible": []})");
     QTRY_COMPARE(app.settings.fontSize(), 20);
     QTRY_VERIFY(app.workspace.inventoryStatus().isEmpty());
+    QCOMPARE(app.settings.optionAsAlt(), "both");
+    QTRY_VERIFY(written().contains("optionAsAlt") && written().contains("20"));
   }
 
   void hasMenusInTheWindow() {
@@ -692,23 +702,25 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.shot(QString("6-search-size-%1").arg(size));
       app.key(Qt::Key_Escape);
     }
-    auto* settings = app.window->findChild<QQuickWindow*>("settings");
-    auto* guide = app.window->findChild<QQuickWindow*>("guide");
+    const auto open = [&](const char* name, const char* action) {
+      QMetaObject::invokeMethod(app.window, "run", QVariant(action), QVariant(-1));
+      return app.window->findChild<QQuickWindow*>(name);
+    };
     for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
       app.settings.setTheme(theme);
       app.settings.setFontSize(size);
+      auto* settings = open("settings", "settings");
       for (int section = 0; section < 6; ++section) {
         QMetaObject::invokeMethod(settings, "open", QVariant(section));
         QTest::qWait(50);
         settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(section).arg(theme));
       }
       settings->close();
-      QMetaObject::invokeMethod(guide, "open");
+      auto* guide = open("guide", "guide");
       QTest::qWait(50);
       guide->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/8-guide-" + theme + ".png");
       guide->close();
-      auto* about = app.window->findChild<QQuickWindow*>("about");
-      QMetaObject::invokeMethod(about, "open");
+      auto* about = open("about", "about");
       QTest::qWait(50);
       about->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/12-about-" + theme + ".png");
       about->close();
