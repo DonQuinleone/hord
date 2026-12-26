@@ -7,7 +7,14 @@ MenuBar {
     id: bar
     required property Settings settings
     required property Workspace workspace
-    signal chosen(string id)
+    signal chosen(string id, int row)
+
+    property Menu context
+    function popup(kind, row) {
+        context?.destroy();
+        context = Menus.context(bar, bar, kind, row);
+        context.open();
+    }
 
     readonly property Component menu: Component { Menu {} }
     readonly property Component separator: Component { MenuSeparator {} }
@@ -15,23 +22,26 @@ MenuBar {
         MenuItem {
             property string does
             property bool more
+            property int row
             text: bar.settings.label(does) + (more ? "…" : "")
-            shortcut: bar.settings.shortcuts, bar.settings.menuShortcut(does)
-            // macOS moves these two into the menu named after the app.
-            role: does === "settings" ? MenuItem.PreferencesRole : does === "quit" ? MenuItem.QuitRole : MenuItem.NoRole
-            onTriggered: bar.chosen(does)
+            shortcut: row < 0 ? (bar.settings.shortcuts, bar.settings.menuShortcut(does)) : ""
+            enabled: does !== "close-project" || bar.workspace.projectCount > 1
+            // macOS moves these into the menu named after the app.
+            role: ({ "about": MenuItem.AboutRole, "settings": MenuItem.PreferencesRole, "quit": MenuItem.QuitRole })[does] ?? MenuItem.NoRole
+            onTriggered: bar.chosen(does, row)
         }
     }
     readonly property Component tools: Component {
         Menu {
             id: list
+            property int row
             title: qsTr("New AI terminal")
             enabled: bar.workspace.toolNames.length > 0
             readonly property Component tool: Component {
                 MenuItem {
                     property int index
                     role: MenuItem.NoRole
-                    onTriggered: bar.workspace.openToolAt(index)
+                    onTriggered: bar.workspace.openToolAt(index, list.row)
                 }
             }
             function fill() {
@@ -46,5 +56,23 @@ MenuBar {
         }
     }
 
-    Component.onCompleted: Menus.build(bar, bar, { "File": ["settings…", "quit"] })
+    readonly property Component colours: Component {
+        Menu {
+            id: choice
+            property int row
+            title: qsTr("Project colour")
+            readonly property Component colour: Component {
+                MenuItem {
+                    property int index
+                    role: MenuItem.NoRole
+                    checkable: true
+                    onTriggered: bar.workspace.setProjectColour(index, choice.row)
+                }
+            }
+            Component.onCompleted: bar.workspace.colourNames().forEach((name, index) =>
+                addItem(colour.createObject(choice, { text: name, index: index, checked: index === bar.workspace.colourOfProject(row) })))
+        }
+    }
+
+    Component.onCompleted: Menus.build(bar, bar, { "File": ["about", "settings…", "quit"] })
 }

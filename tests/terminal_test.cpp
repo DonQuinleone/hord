@@ -163,6 +163,34 @@ void cancelledLinesAreForgotten() {
   EXPECT_EQ(terminal.commands()[0].text, "ls");
 }
 
+void singleKeyAnswersAreNotCommands() {
+  Terminal terminal(80, 24);
+  feed(terminal, "$ ");
+  type(terminal, "upgrade");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\nContinue? [y/N] ");
+  type(terminal, "y");
+  feed(terminal, "\r\ndone\r\n$ ");
+  type(terminal, "ls");
+  enter(terminal, "file\r\n", "$ ");
+  EXPECT_EQ(terminal.commands().size(), 2u);
+  EXPECT_EQ(terminal.commands()[1].text, "ls");
+  EXPECT_EQ(terminal.output(0), "Continue? [y/N] y\ndone");
+  EXPECT_EQ(terminal.output(1), "file");
+}
+
+void linesAddedWhileEditingAreOneCommand() {
+  Terminal terminal(80, 24);
+  session(terminal);
+  type(terminal, "echo a >");
+  terminal.noteInput("\n");
+  feed(terminal, "\r\n");
+  type(terminal, "file #");
+  type(terminal, "x");
+  enter(terminal, "");
+  EXPECT_EQ(terminal.commands().back().row, 8u);
+}
+
 void survivesClearingWhileTyping() {
   Terminal terminal(80, 24);
   feed(terminal, "old\r\nolder\r\n$ ");
@@ -234,6 +262,8 @@ int main() {
   runningCommandKeepsItsLastLine();
   pastedNewlinesAreOneCommand();
   cancelledLinesAreForgotten();
+  singleKeyAnswersAreNotCommands();
+  linesAddedWhileEditingAreOneCommand();
   survivesClearingWhileTyping();
   restoresFromSnapshot();
 }

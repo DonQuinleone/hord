@@ -20,10 +20,12 @@
 constexpr auto kMod = Qt::ControlModifier;
 constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier;
 constexpr auto kCtrl = Qt::MetaModifier;
+constexpr auto kSuper = Qt::ControlModifier;
 #else
 constexpr auto kMod = Qt::ControlModifier | Qt::ShiftModifier;
 constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier;
 constexpr auto kCtrl = Qt::ControlModifier;
+constexpr auto kSuper = Qt::MetaModifier;
 #endif
 
 namespace {
@@ -237,6 +239,64 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.workspace.projectName(), "Home");
   }
 
+  void actsOnOtherProjects() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.workspace.newProject("Web");
+    app.workspace.newShell();
+    app.workspace.newProject("Mail");
+    // Rows: Home, its shell, Web, its two shells, Mail, its shell.
+    QCOMPARE(app.workspace.rowCount(), 7);
+    app.workspace.selectRow(1);
+    app.workspace.rename("logs", 4);
+    QCOMPARE(app.workspace.terminalName(4), "logs");
+    app.workspace.renameProject("Servers", 3);
+    app.workspace.setProjectColour(5, 2);
+    QCOMPARE(app.workspace.projects()[1].name, "Servers");
+    QCOMPARE(app.workspace.projects()[1].colour, 5);
+    app.workspace.closeTerminal(4);
+    QCOMPARE(app.workspace.projects()[1].sessions.size(), 1u);
+    app.workspace.closeProject(2);
+    QCOMPARE(app.workspace.projectCount(), 2);
+    QCOMPARE(app.workspace.projectName(), "Home");
+    QTRY_VERIFY(app.atPrompt());
+    // A project before the open one.
+    app.workspace.selectRow(3);
+    app.workspace.closeProject(0);
+    QCOMPARE(app.workspace.projectName(), "Mail");
+    QVERIFY(app.workspace.current());
+    app.workspace.closeProject(0);
+    QCOMPARE(app.workspace.projectCount(), 1);
+  }
+
+  void resizesTheProjectList() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    auto* list = app.window->findChild<QQuickItem*>("projects");
+    const auto unit = app.window->property("unit").toReal();
+    const auto drag = [&](qreal to) {
+      const int y = int(list->mapToScene({0, list->height() / 2}).y());
+      const int from = int(list->width()) - 2;
+      QTest::mousePress(app.window, Qt::LeftButton, {}, {from, y});
+      for (int i = 1; i <= 8; ++i) QTest::mouseMove(app.window, {from + int(to - from) * i / 8, y}, 10);
+      QTest::mouseRelease(app.window, Qt::LeftButton, {}, {int(to), y});
+    };
+    drag(unit * 20);
+    QTRY_VERIFY(qAbs(list->width() - unit * 20) < 4);
+    drag(unit * 2);
+    QTRY_VERIFY(app.settings.compactProjects());
+    const auto compact = list->width();
+    QVERIFY(compact < unit * 5);
+    app.settings.stepProjectWidth(1);
+    QVERIFY(qAbs(list->width() - unit * 20) < 4);
+    for (int i = 0; i < 9; ++i) app.settings.stepProjectWidth(-1);
+    QCOMPARE(list->width(), compact);
+    app.key(Qt::Key_B, kModShift);
+    QVERIFY(!app.settings.compactProjects());
+    app.key(Qt::Key_B, kMod);
+    QCOMPARE(list->width(), 0);
+  }
+
   void keepsTerminalsRunning() {
     QByteArray id;
     {
@@ -388,6 +448,108 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.type("logs");
     app.key(Qt::Key_Return);
     QCOMPARE(app.workspace.current()->name(), "logs");
+  }
+
+  void opensMenusOnTheProjectList() {
+#ifdef Q_OS_MACOS
+    QSKIP("macOS draws its own menus");
+#endif
+    App app;
+    QTRY_VERIFY(app.atPrompt() && app.view->y() > 0);
+    app.workspace.newProject("Web");
+    app.window->grabWindow();
+    auto* list = app.window->findChild<QQuickItem*>("projects");
+    const auto unit = app.window->property("unit").toReal();
+    const auto choose = [&](qreal row, int downs) {
+      QTest::mouseClick(app.window, Qt::RightButton, {}, list->mapToScene({unit * 4, unit * (1.6 + 2 * row)}).toPoint());
+      QTest::qWait(100);
+      app.shot("10-context");
+      for (int i = 0; i < downs; ++i) app.key(Qt::Key_Down);
+      app.key(Qt::Key_Return);
+      QTest::qWait(300);
+    };
+    // Rename the terminal in the project that is not open.
+    choose(1, 1);
+    app.key(Qt::Key_A, Qt::ControlModifier);
+    app.type("logs");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.workspace.terminalName(1), "logs");
+    QCOMPARE(app.workspace.projectName(), "Web");
+    choose(0, 1);
+    QCOMPARE(app.workspace.projectName(), "Home");
+    QCOMPARE(app.workspace.projects()[0].sessions.size(), 2u);
+  }
+
+  void leavesUnusedShortcutsAlone() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    writeFile(home_.path() + "/bin/readkeys", R"sh(#!/bin/sh
+printf "$1"
+stty -icanon -echo min 1 time 0
+echo ready
+dd bs=64 count=1 2>/dev/null | od -An -tx1
+stty min 0 time 5
+dd bs=64 count=1 2>/dev/null | od -An -tx1
+printf '\033[<u\033[>4m'
+stty sane
+)sh", true);
+    const auto keys = [&](const QString& mode) {
+      const auto command = app.terminal()->commandCount();
+      const auto output = [&] { return QString::fromStdString(app.terminal()->output(command)).simplified(); };
+      app.type("readkeys '" + mode + "'");
+      app.key(Qt::Key_Return);
+      if (!QTest::qWaitFor([&] { return app.terminal()->commandCount() > command && output() == "ready"; })) return "not ready: " + output();
+      app.key(Qt::Key_E, kSuper);
+      app.key(Qt::Key_A);
+      if (!QTest::qWaitFor([&] { return app.atPrompt(); })) return "not finished: " + output();
+      return output();
+    };
+    // A shell that asks for every modifier still gets only the letter.
+    QCOMPARE(keys("\\033[>4;2m"), "ready 61");
+    // A program that turned on the kitty protocol gets the shortcut too.
+    QCOMPARE(keys("\\033[>1u"), "ready 1b 5b 31 30 31 3b 39 75 61");
+  }
+
+  void hasReadableThemes() {
+    QVERIFY(Theme::all().size() > 60);
+    for (const auto& theme : Theme::all()) {
+      const auto colour = [&](const char* name) { return theme.window[name].value<QColor>(); };
+      for (const char* ground : {"ground", "panel", "raised"}) {
+        QVERIFY2(Theme::contrast(colour("text"), colour(ground)) >= 7, qPrintable(theme.name + " text on " + ground));
+        QVERIFY2(Theme::contrast(colour("soft"), colour(ground)) >= 4.5, qPrintable(theme.name + " soft on " + ground));
+      }
+      for (const auto& project : theme.projects) {
+        QVERIFY2(Theme::contrast(project.value<QColor>(), colour("onProject")) >= 4.5, qPrintable(theme.name + " project"));
+      }
+    }
+  }
+
+  void choosesThemes() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    for (const char* list : {"hosts", "font", "theme", "dark-theme", "light-theme", "keymap", "keep-running", "project-colour"}) {
+      QMetaObject::invokeMethod(app.window, "run", QVariant(list), QVariant(-1));
+      QTRY_VERIFY(app.switcher.rowCount() > 0);
+      app.key(Qt::Key_Escape);
+    }
+    const auto open = [&](const QString& name) {
+      QMetaObject::invokeMethod(app.window, "run", QVariant("theme"), QVariant(-1));
+      app.type(name);
+    };
+    open("solarized light");
+    QCOMPARE(app.settings.colourTheme().name, "Solarized Light");
+    QVERIFY(!app.settings.dark());
+    app.key(Qt::Key_Escape);
+    QCOMPARE(app.settings.colourTheme().name, "Hord Dark");
+    open("solarized light");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.settings.theme(), "light");
+    QCOMPARE(app.settings.lightTheme(), "Solarized Light");
+    open("nord");
+    app.key(Qt::Key_Return);
+    QCOMPARE(app.settings.theme(), "dark");
+    QCOMPARE(app.settings.colourTheme().name, "Nord");
+    QCOMPARE(app.terminal()->commandCount(), 0u);
   }
 
   void changesShortcuts() {
@@ -545,8 +707,32 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       QTest::qWait(50);
       guide->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/8-guide-" + theme + ".png");
       guide->close();
+      auto* about = app.window->findChild<QQuickWindow*>("about");
+      QMetaObject::invokeMethod(about, "open");
+      QTest::qWait(50);
+      about->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/12-about-" + theme + ".png");
+      about->close();
       app.view->run("terminal-mode");
       app.shot("9-window-" + theme);
+    }
+    app.settings.setTheme("dark");
+    for (const int size : {14, 34}) {
+      app.settings.setFontSize(size);
+      app.settings.setCompactProjects(true);
+      app.view->showCommand(1);
+      app.shot(QString("11-compact-%1").arg(size));
+      app.settings.setCompactProjects(false);
+      app.settings.chooseTheme("Kanagawa Wave");
+      QMetaObject::invokeMethod(app.window, "run", QVariant("theme"), QVariant(-1));
+      app.shot(QString("13-themes-%1").arg(size));
+      app.key(Qt::Key_Escape);
+      app.settings.chooseTheme("Hord Dark");
+    }
+    for (const QString name : {"Catppuccin Mocha", "Gruvbox Light"}) {
+      app.settings.setFontSize(14);
+      app.settings.chooseTheme(name);
+      app.view->showCommand(1);
+      app.shot("14-" + name.toLower().replace(' ', '-'));
     }
   }
 

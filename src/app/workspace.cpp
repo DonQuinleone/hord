@@ -67,8 +67,9 @@ QStringList Workspace::foundTools() const {
   return names;
 }
 
-void Workspace::openToolAt(int index) {
+void Workspace::openToolAt(int index, int row) {
   const auto all = tools();
+  aim(row);
   if (index >= 0 && index < all.size()) openTool(all[index]);
 }
 
@@ -141,14 +142,35 @@ void Workspace::changeRows() {
   save();
 }
 
-Session* Workspace::current() const {
-  if (project_ >= projects_.size() || session_ >= projects_[project_].sessions.size()) return nullptr;
-  return projects_[project_].sessions[session_].get();
+Workspace::Place Workspace::at(int row) const {
+  for (size_t p = 0; p < projects_.size() && row >= 0; ++p) {
+    if (row == 0) return {p, 0};
+    --row;
+    const auto count = static_cast<int>(projects_[p].sessions.size());
+    if (row < count) return {p, static_cast<size_t>(row)};
+    row -= count;
+  }
+  return {project_, session_};
 }
+
+Session* Workspace::sessionAt(Place place) const {
+  if (place.project >= projects_.size() || place.session >= projects_[place.project].sessions.size()) return nullptr;
+  return projects_[place.project].sessions[place.session].get();
+}
+
+Session* Workspace::current() const { return sessionAt({project_, session_}); }
 
 QString Workspace::projectName() const { return project_ < projects_.size() ? projects_[project_].name : QString(); }
 int Workspace::projectColour() const { return project_ < projects_.size() ? projects_[project_].colour : 0; }
-QString Workspace::projectFolder() const { return project_ < projects_.size() ? projects_[project_].folder : QString(); }
+QStringList Workspace::colourNames() { return {tr("Teal"), tr("Orange"), tr("Green"), tr("Purple"), tr("Pink"), tr("Gold"), tr("Blue"), tr("Grey")}; }
+QString Workspace::nameOfProject(int row) const { return projects_[at(row).project].name; }
+int Workspace::colourOfProject(int row) const { return projects_[at(row).project].colour; }
+QString Workspace::projectFolder(int row) const { return projects_[at(row).project].folder; }
+
+QString Workspace::terminalName(int row) const {
+  const auto* session = sessionAt(at(row));
+  return session ? session->name() : QString();
+}
 
 void Workspace::select(size_t project, size_t session) {
   if (project >= projects_.size()) return;
@@ -163,7 +185,15 @@ void Workspace::select(size_t project, size_t session) {
   changeRows();
 }
 
+void Workspace::aim(int row) { target_ = row < 0 ? -1 : static_cast<int>(at(row).project); }
+
 void Workspace::add(Session::Spec spec) {
+  if (target_ >= 0 && target_ < projectCount()) {
+    if (auto* old = current()) old->setCurrent(false);
+    project_ = static_cast<size_t>(target_);
+    session_ = 0;
+  }
+  target_ = -1;
   spec.id = newId();
   spec.folder = project().folder;
   // Tell apart terminals that would share a name.
@@ -200,50 +230,59 @@ void Workspace::newProject(const QString& name) {
   newShell();
 }
 
-void Workspace::rename(const QString& name) {
-  if (!current() || name.trimmed().isEmpty()) return;
-  current()->setName(name.trimmed());
+void Workspace::rename(const QString& name, int row) {
+  auto* session = sessionAt(at(row));
+  if (!session || name.trimmed().isEmpty()) return;
+  session->setName(name.trimmed());
   changeRows();
 }
 
-void Workspace::renameProject(const QString& name) {
+void Workspace::renameProject(const QString& name, int row) {
   if (name.trimmed().isEmpty()) return;
-  project().name = name.trimmed();
+  projects_[at(row).project].name = name.trimmed();
   changeRows();
 }
 
-void Workspace::setProjectColour(int colour) {
-  project().colour = qBound(0, colour, kColours - 1);
+void Workspace::setProjectColour(int colour, int row) {
+  projects_[at(row).project].colour = qBound(0, colour, kColours - 1);
   changeRows();
 }
 
-void Workspace::setProjectFolder(const QString& folder) {
+void Workspace::setProjectFolder(const QString& folder, int row) {
   auto path = folder.trimmed();
   if (path.startsWith("~")) path.replace(0, 1, QDir::homePath());
   if (!path.isEmpty() && !QFileInfo(path).isDir()) return emit message(tr("No folder: %1").arg(folder));
-  project().folder = path;
+  projects_[at(row).project].folder = path;
   changeRows();
 }
 
-void Workspace::closeTerminal() {
-  auto* session = current();
-  if (!session) return closeProject();
+void Workspace::closeTerminal(int row) {
+  const auto place = at(row);
+  auto* session = sessionAt(place);
+  if (!session) return closeProject(row);
   session->close();
-  auto& sessions = project().sessions;
-  auto owned = std::move(sessions[session_]);
-  sessions.erase(sessions.begin() + static_cast<ptrdiff_t>(session_));
+  auto& sessions = projects_[place.project].sessions;
+  auto owned = std::move(sessions[place.session]);
+  sessions.erase(sessions.begin() + static_cast<ptrdiff_t>(place.session));
   owned.release()->deleteLater();
-  select(project_, session_);
+  if (place.project == project_ && place.session == session_) return select(project_, session_);
+  if (place.project == project_ && place.session < session_) --session_;
+  changeRows();
 }
 
-void Workspace::closeProject() {
+void Workspace::closeProject(int row) {
   if (projects_.size() < 2) return;
-  for (auto& session : project().sessions) {
+  const auto closing = at(row).project;
+  for (auto& session : projects_[closing].sessions) {
     session->close();
     session.release()->deleteLater();
   }
-  project().sessions.clear();
-  projects_.erase(projects_.begin() + static_cast<ptrdiff_t>(project_));
+  projects_[closing].sessions.clear();
+  projects_.erase(projects_.begin() + static_cast<ptrdiff_t>(closing));
+  if (closing != project_) {
+    if (closing < project_) --project_;
+    return changeRows();
+  }
   project_ = qMin(project_, projects_.size() - 1);
   session_ = 0;
   select(project_, 0);
@@ -264,13 +303,8 @@ void Workspace::selectTerminal(int number) {
 }
 
 void Workspace::selectRow(int row) {
-  for (size_t p = 0; p < projects_.size(); ++p) {
-    if (row == 0) return select(p, 0);
-    --row;
-    const auto count = static_cast<int>(projects_[p].sessions.size());
-    if (row < count) return select(p, static_cast<size_t>(row));
-    row -= count;
-  }
+  const auto place = at(row);
+  select(place.project, place.session);
 }
 
 int Workspace::rowCount(const QModelIndex& parent) const {
@@ -291,6 +325,7 @@ QVariant Workspace::data(const QModelIndex& index, int role) const {
         case NameRole: return project.name;
         case CountRole: return static_cast<int>(project.sessions.size());
         case CurrentRole: return p == project_ && project.sessions.empty();
+        case NumberRole: return 0;
         default: return QString();
       }
     }
@@ -303,6 +338,7 @@ QVariant Workspace::data(const QModelIndex& index, int role) const {
         case IconRole: return session.icon();
         case StateRole: return session.state();
         case CountRole: return 0;
+        case NumberRole: return row + 1;
         case CurrentRole: return p == project_ && static_cast<size_t>(row) == session_;
         default: return {};
       }
@@ -314,7 +350,7 @@ QVariant Workspace::data(const QModelIndex& index, int role) const {
 
 QHash<int, QByteArray> Workspace::roleNames() const {
   return {{KindRole, "kind"},   {NameRole, "name"},   {ColourRole, "colour"}, {IconRole, "icon"},
-          {StateRole, "state"}, {CountRole, "count"}, {CurrentRole, "current"}};
+          {StateRole, "state"}, {CountRole, "count"}, {CurrentRole, "current"}, {NumberRole, "number"}};
 }
 
 void Workspace::refreshHosts() { hosts_.refresh(settings_->ansible()); }

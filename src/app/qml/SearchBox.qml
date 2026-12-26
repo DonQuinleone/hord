@@ -14,7 +14,7 @@ FocusScope {
 
     function search(choice, commands) {
         prompt = "";
-        title = choice ? qsTr(titles[choice]) : qsTr("Search");
+        title = qsTr(titles[choice]);
         switcher.open(choice, commands);
         field.text = "";
         visible = true;
@@ -30,10 +30,16 @@ FocusScope {
     }
     function close() {
         visible = false;
+        switcher.close();
         closed();
     }
     readonly property var titles: ({
+        "": QT_TR_NOOP("Search"),
         "commands": QT_TR_NOOP("Commands"),
+        "hosts": QT_TR_NOOP("Connect to host"),
+        "font": QT_TR_NOOP("Font"),
+        "dark-theme": QT_TR_NOOP("Dark theme"),
+        "light-theme": QT_TR_NOOP("Light theme"),
         "paste": QT_TR_NOOP("Paste and run"),
         "theme": QT_TR_NOOP("Theme"),
         "keymap": QT_TR_NOOP("Shortcut set"),

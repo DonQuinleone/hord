@@ -32,9 +32,11 @@ class Switcher : public QAbstractListModel {
   int current() const { return current_; }
   void setCurrent(int row);
 
-  // Shows everything, or only the choices for "commands", "paste", "theme",
-  // "keymap", "font", "hosts", "keep-running" or "project-colour".
+  // Shows everything, or only the choices for one of these: "commands", "paste",
+  // "theme", "dark-theme", "light-theme", "keymap", "font", "hosts",
+  // "keep-running" or "project-colour".
   Q_INVOKABLE void open(const QString& choice = {}, const QVariantList& commands = {});
+  Q_INVOKABLE void close();
   Q_INVOKABLE void step(int by);
   Q_INVOKABLE void activate(int row);
 
@@ -50,6 +52,8 @@ class Switcher : public QAbstractListModel {
     QString section, name, icon, meta;
     int colour = -1;
     std::function<void()> run;
+    // Shown while its row is the current one.
+    QString theme = {};
   };
   void rebuild();
   void refresh();
@@ -57,7 +61,7 @@ class Switcher : public QAbstractListModel {
 
   Workspace* workspace_;
   Settings* settings_;
-  QString query_, choice_;
+  QString query_, choice_, shown_;
   QVariantList commands_;
   QList<Item> items_;
   int current_ = 0;

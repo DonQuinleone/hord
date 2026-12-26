@@ -86,6 +86,7 @@ class Terminal {
   uint32_t endRow(const std::vector<GhosttyPointCoordinate>& marks, size_t command) const;
   void configure();
   void submit();
+  bool typedElsewhere() const;
 
   template <typename T>
   T get(GhosttyTerminalData key) const {

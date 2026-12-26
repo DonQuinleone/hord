@@ -105,6 +105,11 @@ GhosttyMods KeyEncoder::modifiers(Qt::KeyboardModifiers m) {
 
 QByteArray KeyEncoder::encode(GhosttyTerminal terminal, const QKeyEvent& event, bool release, const QString& optionAsAlt) {
   auto mods = modifiers(event.modifiers());
+  // Shells do not know Cmd or the Windows key, and some complain about them.
+  // Programs that do, such as Neovim, turn on the kitty keyboard protocol.
+  uint8_t kitty = 0;
+  ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, &kitty);
+  if ((mods & GHOSTTY_MODS_SUPER) && !kitty) return {};
   const int key = event.key();
   uint32_t unshifted = 0;
   if (key >= Qt::Key_A && key <= Qt::Key_Z) unshifted = static_cast<uint32_t>(key - Qt::Key_A + 'a');
