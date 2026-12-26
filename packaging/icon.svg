@@ -1,5 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <rect x="100" y="100" width="824" height="824" rx="185" fill="#1f1f28"/>
-  <rect x="220" y="270" width="72" height="484" rx="24" fill="#5fc9d8"/>
-  <path d="M400 370l150 142-150 142M610 664h190" fill="none" stroke="#f2ecd0" stroke-width="76" stroke-linecap="round" stroke-linejoin="round"/>
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b2a30"/><stop offset="1" stop-color="#19181d"/>
+    </linearGradient>
+    <linearGradient id="gold" gradientUnits="userSpaceOnUse" x1="300" y1="320" x2="520" y2="720">
+      <stop offset="0" stop-color="#dcc48c"/><stop offset="1" stop-color="#b3935a"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="url(#ground)"/>
+  <rect x="105" y="105" width="814" height="814" rx="180" fill="none" stroke="#f2ecd0" stroke-opacity=".22" stroke-width="10"/>
+  <path d="M316 346l184 166-184 166" fill="none" stroke="url(#gold)" stroke-width="84" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M592 600h132l32 32v56l-32 32H592l-32-32v-56z" fill="#8c2036"/>
+  <path d="M592 600h132l32 32H560z" fill="#b03a50"/>
+  <path d="M560 688h196l-32 32H592z" fill="#661426"/>
+  <path d="M600 632h116v56H600z" fill="#9e2a41"/>
 </svg>
