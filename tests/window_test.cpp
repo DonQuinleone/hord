@@ -1,6 +1,6 @@
 #include <QClipboard>
 #include <QGuiApplication>
-#include <QQmlApplicationEngine>
+#include <QQmlEngine>
 #include <QQuickWindow>
 #include <QTemporaryDir>
 #include <QTest>
@@ -12,6 +12,7 @@
 #include "app/settings.h"
 #include "app/switcher.h"
 #include "app/terminalview.h"
+#include "app/window.h"
 #include "app/workspace.h"
 #include "core/png.h"
 
@@ -38,16 +39,13 @@ void writeFile(const QString& path, const QByteArray& text, bool program = false
 struct App {
   App() {
     QObject::connect(&engine, &QQmlEngine::warnings, [](const QList<QQmlError>& list) { warnings += list.size(); });
-    engine.setInitialProperties({{"settings", QVariant::fromValue(&settings)},
-                                 {"workspace", QVariant::fromValue(&workspace)},
-                                 {"switcher", QVariant::fromValue(&switcher)},
-                                 {"guide", Settings::guide()}});
-    engine.loadFromModule("Hord", "Main");
-    window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0));
+    owned = openWindow(engine, settings, workspace, switcher);
+    window = owned.get();
     if (!window) return;
     window->resize(1200, 760);
     view = window->findChild<TerminalView*>("terminal");
     window->requestActivate();
+    QVERIFY(QTest::qWaitForWindowActive(window));
   }
   void key(Qt::Key key, Qt::KeyboardModifiers modifiers = {}) { QTest::keyClick(window, key, modifiers); }
   void type(const QString& text) {
@@ -80,7 +78,8 @@ struct App {
   Settings settings;
   Workspace workspace{&settings};
   Switcher switcher{&workspace, &settings};
-  QQmlApplicationEngine engine;
+  QQmlEngine engine;
+  std::unique_ptr<QQuickWindow> owned;
   QQuickWindow* window = nullptr;
   TerminalView* view = nullptr;
 };
@@ -364,7 +363,9 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QSKIP("macOS has its own menu bar");
 #endif
     App app;
-    QTRY_VERIFY(app.atPrompt());
+    QTRY_VERIFY(app.atPrompt() && app.view->y() > 0);
+    // Drawing a frame puts the menu titles in their places.
+    app.window->grabWindow();
     const auto open = [&](int downs) {
       QTest::mouseClick(app.window, Qt::LeftButton, {}, {40, 20});
       QTest::qWait(100);

@@ -3,13 +3,9 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <QLockFile>
-#include <QQmlApplicationEngine>
-#include <QQuickWindow>
 
 #include "app/macnames.h"
-#include "app/settings.h"
-#include "app/switcher.h"
-#include "app/workspace.h"
+#include "app/window.h"
 #include "core/png.h"
 
 int main(int argc, char** argv) {
@@ -38,13 +34,10 @@ int main(int argc, char** argv) {
   Workspace workspace(&settings);
   Switcher switcher(&workspace, &settings);
 
-  QQmlApplicationEngine engine;
-  QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);
-  engine.setInitialProperties({{"settings", QVariant::fromValue(&settings)},
-                               {"workspace", QVariant::fromValue(&workspace)},
-                               {"switcher", QVariant::fromValue(&switcher)},
-                               {"guide", Settings::guide()}});
-  engine.loadFromModule("Hord", "Main");
+  QQmlEngine engine;
+  QObject::connect(&engine, &QQmlEngine::quit, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+  const auto window = openWindow(engine, settings, workspace, switcher);
+  if (!window) return 1;
 
   QLocalServer server;
   server.setSocketOptions(QLocalServer::UserAccessOption);
@@ -52,11 +45,9 @@ int main(int argc, char** argv) {
   server.listen(door);
   QObject::connect(&server, &QLocalServer::newConnection, &app, [&] {
     server.nextPendingConnection()->deleteLater();
-    if (auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().value(0))) {
-      window->show();
-      window->raise();
-      window->requestActivate();
-    }
+    window->show();
+    window->raise();
+    window->requestActivate();
   });
   return QGuiApplication::exec();
 }

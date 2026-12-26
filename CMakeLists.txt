@@ -41,6 +41,7 @@ qt_add_qml_module(hord-app
     src/app/shell.cpp src/app/shell.h
     src/app/switcher.cpp src/app/switcher.h
     src/app/terminalview.cpp src/app/terminalview.h
+    src/app/window.cpp src/app/window.h
     src/app/workspace.cpp src/app/workspace.h
   QML_FILES
     src/app/qml/Choice.qml

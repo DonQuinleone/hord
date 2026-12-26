@@ -80,14 +80,19 @@ Window {
 
     Loader {
         id: menus
+        // Loaded without blocking, for the reason given in window.cpp.
+        asynchronous: true
         width: parent.width
         Component.onCompleted: {
             if (Qt.platform.os !== "osx")
                 return setSource("WindowMenus.qml", { settings: window.settings, workspace: window.workspace, unit: Qt.binding(() => window.unit) });
             // The menu bar at the top of the screen.
             if (Qt.platform.pluginName === "cocoa")
-                Qt.createComponent("MacMenus.qml").createObject(window, { settings: window.settings, workspace: window.workspace }).chosen.connect(window.choose);
+                menus.macMenus = Qt.createComponent("MacMenus.qml", Component.Asynchronous);
         }
+        property Component macMenus
+        readonly property bool ready: macMenus?.status === Component.Ready
+        onReadyChanged: macMenus.createObject(window, { settings: window.settings, workspace: window.workspace }).chosen.connect(window.choose)
         onLoaded: item.chosen.connect(window.choose)
     }
     SettingsWindow {
