@@ -108,6 +108,12 @@ void Workspace::load() {
   }
 }
 
+void Workspace::leaveRunning() {
+  for (const auto& p : projects_) {
+    for (const auto& s : p.sessions) s->leaveRunning();
+  }
+}
+
 void Workspace::save() const {
   if (!readable_) return;
   QJsonArray projects;

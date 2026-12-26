@@ -88,6 +88,11 @@ if(APPLE)
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:hord-host> $<TARGET_FILE_DIR:hord>)
 endif()
 
+option(HORD_DEV "Build Hord Dev, which follows changes to the source" OFF)
+if(HORD_DEV)
+  add_subdirectory(dev)
+endif()
+
 enable_testing()
 add_executable(terminal-test tests/terminal_test.cpp)
 target_link_libraries(terminal-test PRIVATE hord-core)

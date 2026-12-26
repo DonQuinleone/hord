@@ -82,6 +82,8 @@ class Workspace : public QAbstractListModel {
   Q_INVOKABLE void selectTerminal(int number);
   Q_INVOKABLE void refreshHosts();
 
+  // Lets every terminal carry on after the window closes, whatever the setting.
+  void leaveRunning();
   void openHost(const RemoteHost& host);
   void openTool(const Tool& tool);
   void select(size_t project, size_t session);
