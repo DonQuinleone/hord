@@ -318,6 +318,9 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     press(Qt::Key_Tab);
     press(Qt::Key_Return);
     QCOMPARE(app.settings.fontSize(), 26);
+    QFile saved(app.settings.path());
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QVERIFY(!saved.readAll().contains("keys"));
     for (int i = 0; i < 3; ++i) press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QCOMPARE(app.settings.theme(), "light");

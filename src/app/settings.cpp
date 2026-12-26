@@ -105,7 +105,9 @@ Settings::Settings(QObject* parent) : QObject(parent) {
   auto* watcher = new QFileSystemWatcher({directory()}, this);
   if (QFile::exists(path())) watcher->addPath(path());
   const auto reload = [this, watcher] {
-    if (QFile::exists(path()) && !watcher->files().contains(path())) watcher->addPath(path());
+    // Saving replaces the file, so watch the one that is there now.
+    watcher->removePath(path());
+    watcher->addPath(path());
     load();
   };
   connect(watcher, &QFileSystemWatcher::directoryChanged, this, reload);
@@ -132,7 +134,7 @@ void Settings::load() {
   const bool first = keymap_.shortcut("search").isEmpty();
   if (next == values_ && !first) return;
   values_ = next;
-  keymap_.load(keymapName(), values_["keys"].toObject());
+  keymap_.load(keymapName(), values_.value("keys").toObject());
   if (const auto bad = keymap_.problems(); !bad.isEmpty()) emit problem(tr("Unknown shortcut: %1").arg(bad.join(", ")));
   emit changed();
 }
@@ -145,7 +147,7 @@ QJsonValue Settings::value(const QString& key, const QJsonValue& fallback) const
 void Settings::set(const QString& key, const QJsonValue& value) {
   if (values_.value(key) == value) return;
   values_[key] = value;
-  keymap_.load(keymapName(), values_["keys"].toObject());
+  keymap_.load(keymapName(), values_.value("keys").toObject());
   emit changed();
   if (!readable_) return;
   QSaveFile file(path());
@@ -232,7 +234,7 @@ QString Settings::label(const QString& action) {
 }
 
 QVariantList Settings::shortcuts() const {
-  const auto own = values_["keys"].toObject()["terminal"].toObject();
+  const auto own = values_.value("keys").toObject()["terminal"].toObject();
   QVariantList result;
   for (const auto& entry : Keymap::actions()) {
     const bool changed = std::any_of(own.begin(), own.end(), [&](const QJsonValue& value) { return value.toString() == entry.id; });
@@ -259,7 +261,7 @@ QString Settings::setShortcut(const QString& action, int key, int modifiers) {
 void Settings::removeShortcut(const QString& action) { setKeys(action, {}); }
 
 void Settings::setKeys(const QString& action, const QList<int>& sequence) {
-  auto keys = values_["keys"].toObject();
+  auto keys = values_.value("keys").toObject();
   auto own = keys["terminal"].toObject();
   for (const auto& old : keymap_.sequences(action)) {
     for (const auto& written : own.keys()) {
@@ -276,7 +278,7 @@ void Settings::resetShortcut(const QString& action) {
   Keymap original;
   original.load(keymapName(), {});
   const auto defaults = original.sequences(action);
-  auto keys = values_["keys"].toObject();
+  auto keys = values_.value("keys").toObject();
   auto own = keys["terminal"].toObject();
   for (const auto& written : own.keys()) {
     if (own[written].toString() == action || defaults.contains(Keymap::parse(written, kMac))) own.remove(written);
