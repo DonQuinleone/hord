@@ -1,32 +1,45 @@
 .pragma library
 
 // The same menus on both systems. "…" marks an action that asks for something
-// more, "-" is a separator, and "tools" becomes a submenu of the AI tools.
+// more, "-" is a separator, and "tools" and "colours" become submenus.
 const menus = [
     [QT_TR_NOOP("File"), ["new-shell", "tools", "hosts…", "new-project…", "-", "rename…", "close-terminal"]],
     [QT_TR_NOOP("Edit"), ["copy", "copy-with-command", "paste"]],
     [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "command-mode"]],
-    [QT_TR_NOOP("View"), ["search…", "toggle-projects", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
+    [QT_TR_NOOP("View"), ["search…", "toggle-projects", "compact-projects", "wider-projects", "narrower-projects", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
     [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
     [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "minimise"]],
     [QT_TR_NOOP("Help"), ["guide", "shortcuts"]]
 ];
 
-// Fills a menu bar from either Qt.labs.platform or Qt Quick Controls, whose
-// menus are built in the same way.
-function build(bar, make, extra) {
-    for (const [title, items] of menus) {
-        const menu = make.menu.createObject(bar, { title: qsTranslate("menus", title) });
-        // Only a menu drawn in the window has a place to put its items.
-        const place = menu.contentItem ?? menu;
-        for (const item of items.concat(extra[title] ?? [])) {
-            if (item === "-")
-                menu.addItem(make.separator.createObject(place));
-            else if (item === "tools")
-                menu.addMenu(make.tools.createObject(menu));
-            else
-                menu.addItem(make.item.createObject(place, { does: item.replace("…", ""), more: item.endsWith("…") }));
-        }
-        bar.addMenu(menu);
+// What a right click on the project list offers.
+const contexts = {
+    "project": ["new-shell", "tools", "hosts…", "-", "rename-project…", "colours", "project-folder…", "-", "close-project"],
+    "terminal": ["rename…", "close-terminal", "-", "new-shell", "tools", "hosts…"],
+    "list": ["new-project…"]
+};
+
+// Qt.labs.platform and Qt Quick Controls build menus in the same way. Items
+// act on a row of the project list, or on what is open when the row is -1.
+function fill(menu, items, make, row) {
+    // Only a menu drawn in the window has a place to put its items.
+    const place = menu.contentItem ?? menu;
+    for (const item of items) {
+        if (item === "-")
+            menu.addItem(make.separator.createObject(place));
+        else if (item === "tools" || item === "colours")
+            menu.addMenu(make[item].createObject(menu, { row: row }));
+        else
+            menu.addItem(make.item.createObject(place, { does: item.replace("…", ""), more: item.endsWith("…"), row: row }));
     }
+    return menu;
+}
+
+function build(bar, make, extra) {
+    for (const [title, items] of menus)
+        bar.addMenu(fill(make.menu.createObject(bar, { title: qsTranslate("menus", title) }), items.concat(extra[title] ?? []), make, -1));
+}
+
+function context(bar, make, kind, row) {
+    return fill(make.menu.createObject(bar), contexts[kind], make, row);
 }

@@ -19,21 +19,23 @@ Window {
     onClosing: Qt.quit()
 
     // A menu can be used while another window or a text field has the focus.
-    function choose(id) {
-        for (const other of [settingsWindow, guideWindow]) {
+    function choose(id, row) {
+        for (const other of [settingsWindow, guideWindow, aboutWindow]) {
             if (other.active && id === "close-terminal")
                 return other.close();
         }
-        const field = [window, settingsWindow, guideWindow].find(w => w.active)?.activeFocusItem;
+        const field = [window, settingsWindow, guideWindow, aboutWindow].find(w => w.active)?.activeFocusItem;
         if (field && field !== terminal && typeof field[id] === "function")
             return field[id]();
         if (searchBox.visible)
             searchBox.close();
-        run(id);
+        run(id, row);
     }
-    function run(id) {
+    // Acts on a row of the project list, or on what is open when there is none.
+    function run(id, row = -1) {
         if (terminal.run(id))
             return;
+        workspace.aim(row);
         const number = id.match(/^terminal-(\d)$/);
         if (number)
             return workspace.selectTerminal(Number(number[1]));
@@ -48,17 +50,23 @@ Window {
         case "keep-running":
         case "project-colour": return searchBox.search(id, []);
         case "new-shell": return workspace.newShell();
-        case "close-terminal": return workspace.closeTerminal();
+        case "close-terminal": return workspace.closeTerminal(row);
         case "next-terminal": return workspace.step(1);
         case "previous-terminal": return workspace.step(-1);
         case "next-project": return workspace.stepProject(1);
         case "previous-project": return workspace.stepProject(-1);
-        case "close-project": return workspace.closeProject();
-        case "new-project": return ask(id, qsTr("Project name"), "");
-        case "rename": return workspace.current && ask(id, qsTr("Terminal name"), workspace.current.name);
-        case "rename-project": return ask(id, qsTr("Project name"), workspace.projectName);
-        case "project-folder": return ask(id, qsTr("Project folder"), workspace.projectFolder());
+        case "close-project": return workspace.closeProject(row);
+        case "new-project": return ask(id, qsTr("Project name"), "", row);
+        case "rename": return (row >= 0 || workspace.current) && ask(id, qsTr("Terminal name"), workspace.terminalName(row), row);
+        case "rename-project": return ask(id, qsTr("Project name"), workspace.nameOfProject(row), row);
+        case "project-folder": return ask(id, qsTr("Project folder"), workspace.projectFolder(row), row);
         case "toggle-projects": settings.showProjects = !settings.showProjects; return;
+        case "compact-projects":
+            settings.compactProjects = !settings.compactProjects || !settings.showProjects;
+            settings.showProjects = true;
+            return;
+        case "wider-projects": return settings.stepProjectWidth(1);
+        case "narrower-projects": return settings.stepProjectWidth(-1);
         case "bigger": settings.fontSize += 2; return;
         case "smaller": settings.fontSize -= 2; return;
         case "normal-size": return settings.resetFontSize();
@@ -67,14 +75,18 @@ Window {
         case "shortcuts": return settingsWindow.open(2);
         case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
         case "guide": return guideWindow.open();
+        case "about": return aboutWindow.open();
         case "full-screen": return visibility === Window.FullScreen ? showNormal() : showFullScreen();
-        case "minimise": return (settingsWindow.active ? settingsWindow : guideWindow.active ? guideWindow : window).showMinimized();
+        case "minimise": return ([settingsWindow, guideWindow, aboutWindow].find(w => w.active) ?? window).showMinimized();
         case "quit": return Qt.quit();
         }
     }
+    function popup(kind, row, at) { menus.bar?.popup(kind, row, at); }
     property string asked
-    function ask(id, label, value) {
+    property int askedRow
+    function ask(id, label, value, row) {
         asked = id;
+        askedRow = row;
         searchBox.ask(label, value);
     }
 
@@ -92,8 +104,10 @@ Window {
         }
         property Component macMenus
         readonly property bool ready: macMenus?.status === Component.Ready
-        onReadyChanged: macMenus.createObject(window, { settings: window.settings, workspace: window.workspace }).chosen.connect(window.choose)
-        onLoaded: item.chosen.connect(window.choose)
+        // The menu bar, wherever it is drawn.
+        property var bar: item
+        onReadyChanged: bar = macMenus.createObject(window, { settings: window.settings, workspace: window.workspace })
+        onBarChanged: bar?.chosen.connect(window.choose)
     }
     SettingsWindow {
         id: settingsWindow
@@ -111,6 +125,12 @@ Window {
         unit: window.unit
         text: window.guide
     }
+    AboutWindow {
+        id: aboutWindow
+        objectName: "about"
+        settings: window.settings
+        unit: window.unit
+    }
 
     TerminalView {
         id: terminal
@@ -119,7 +139,7 @@ Window {
         session: window.workspace.current
         settings: window.settings
         accent: window.settings.projectColours[window.workspace.projectColour]
-        opacity: searchBox.visible ? 0.35 : 1
+        opacity: searchBox.visible && !window.switcher.choice.endsWith("theme") ? 0.35 : 1
         focus: true
         onAction: id => window.run(id)
         onMessage: text => status.message = text
@@ -131,12 +151,15 @@ Window {
         id: projects
         objectName: "projects"
         visible: window.settings.showProjects
-        width: visible ? Math.min(window.unit * 13.5, window.width * 0.4) : 0
+        width: visible ? implicitWidth : 0
         anchors { left: parent.left; top: menus.bottom; bottom: status.top }
         settings: window.settings
         workspace: window.workspace
         unit: window.unit
         onChosen: terminal.forceActiveFocus()
+        // macOS runs the menu before this returns, and a choice can remove the
+        // row that was clicked, so let the click finish first.
+        onMenuWanted: (kind, row, at) => Qt.callLater(window.popup, kind, row, at)
     }
     StatusBar {
         id: status
@@ -159,9 +182,9 @@ Window {
         onAnswered: text => {
             switch (window.asked) {
             case "new-project": return window.workspace.newProject(text);
-            case "rename": return window.workspace.rename(text);
-            case "rename-project": return window.workspace.renameProject(text);
-            case "project-folder": return window.workspace.setProjectFolder(text);
+            case "rename": return window.workspace.rename(text, window.askedRow);
+            case "rename-project": return window.workspace.renameProject(text, window.askedRow);
+            case "project-folder": return window.workspace.setProjectFolder(text, window.askedRow);
             }
         }
     }

@@ -5,6 +5,8 @@
 #include <QClipboard>
 #include <QGuiApplication>
 
+static const QString kTick = QStringLiteral("✓");
+
 QString lineCount(int lines) {
   return lines == 1 ? Switcher::tr("1 line") : Switcher::tr("%1 lines").arg(lines);
 }
@@ -17,12 +19,16 @@ Switcher::Switcher(Workspace* workspace, Settings* settings, QObject* parent)
 void Switcher::open(const QString& choice, const QVariantList& commands) {
   choice_ = choice;
   commands_ = commands;
+  shown_ = settings_->colourTheme().name;
   query_.clear();
   emit choiceChanged();
   emit queryChanged();
   rebuild();
-  setCurrent(0);
+  const auto chosen = std::find_if(items_.rbegin(), items_.rend(), [](const Item& item) { return item.meta == kTick; });
+  setCurrent(chosen == items_.rend() ? 0 : int(items_.rend() - chosen) - 1);
 }
+
+void Switcher::close() { settings_->previewTheme({}); }
 
 void Switcher::setQuery(const QString& query) {
   if (query == query_) return;
@@ -45,6 +51,7 @@ void Switcher::refresh() {
 
 void Switcher::setCurrent(int row) {
   current_ = std::clamp(row, 0, std::max(0, int(items_.size()) - 1));
+  settings_->previewTheme(items_.isEmpty() ? QString() : items_[current_].theme);
   emit currentChanged();
 }
 
@@ -55,7 +62,7 @@ void Switcher::step(int by) {
 }
 
 void Switcher::gather(const std::function<void(Item)>& add) {
-  const auto tick = [](bool on) { return on ? QStringLiteral("✓") : QString(); };
+  const auto tick = [](bool on) { return on ? kTick : QString(); };
   if (choice_ == "commands") {
     for (qsizetype i = commands_.size(); i-- > 0;) {
       const auto entry = commands_[i].toMap();
@@ -69,9 +76,18 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     add({{}, tr("Cancel"), {}, {}, -1, [] {}});
     return;
   }
-  if (choice_ == "theme") {
-    for (const auto& [id, label] : {std::pair<QString, QString>{"system", tr("Follow the system")}, {"dark", tr("Dark")}, {"light", tr("Light")}}) {
-      add({{}, label, {}, tick(settings_->theme() == id), -1, [=, this] { settings_->setTheme(id); }});
+  if (choice_ == "theme" || choice_ == "dark-theme" || choice_ == "light-theme") {
+    if (choice_ == "theme") add({{}, tr("Follow the system"), {}, tick(settings_->theme() == "system"), -1, [this] { settings_->setTheme("system"); }});
+    for (const bool dark : {true, false}) {
+      if (choice_ == (dark ? "light-theme" : "dark-theme")) continue;
+      for (const auto& theme : Theme::all()) {
+        if (theme.terminal.dark != dark) continue;
+        const bool chosen = choice_ == "theme" ? theme.name == shown_ : theme.name == (dark ? settings_->darkTheme() : settings_->lightTheme());
+        add({dark ? tr("Dark") : tr("Light"), theme.name, {}, tick(chosen), -1, [=, this] {
+          if (choice_ == "theme") settings_->chooseTheme(theme.name);
+          else settings_->setThemeFor(dark, theme.name);
+        }, theme.name});
+      }
     }
     return;
   }
@@ -103,7 +119,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     return;
   }
   if (choice_ == "project-colour") {
-    const QStringList names = {tr("Teal"), tr("Orange"), tr("Green"), tr("Purple"), tr("Pink"), tr("Gold"), tr("Blue"), tr("Grey")};
+    const auto names = Workspace::colourNames();
     for (int i = 0; i < names.size(); ++i) {
       add({{}, names[i], {}, tick(workspace_->projectColour() == i), i, [=, this] { workspace_->setProjectColour(i); }});
     }

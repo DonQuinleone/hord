@@ -6,6 +6,7 @@ A keyboard-first terminal for macOS and Linux that remembers where you ran each 
 
 - Jump between commands and copy their output from the keyboard, with standard, Vim, Emacs or tmux shortcuts.
 - Group terminals into coloured projects.
+- Choose from about 70 themes.
 - Open hosts from your SSH config, known hosts and Ansible inventories.
 - Run Claude Code, Codex and other AI tools as terminals, and see which one is waiting for you.
 - Leave terminals running when the window closes, if you want to.
@@ -28,4 +29,4 @@ build/hord            # on Linux
 
 ## Licence
 
-MIT. The terminal engine is [libghostty-vt](https://ghostty.org), also MIT.
+MIT. The terminal engine is [libghostty-vt](https://ghostty.org), also MIT. The themes come from [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes), under [its licence](src/app/themes/LICENSE).

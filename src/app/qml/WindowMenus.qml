@@ -9,7 +9,14 @@ MenuBar {
     required property Settings settings
     required property Workspace workspace
     required property real unit
-    signal chosen(string id)
+    signal chosen(string id, int row)
+
+    property Menu context
+    function popup(kind, row, at) {
+        context?.destroy();
+        context = Menus.context(bar, bar, kind, row);
+        context.popup(bar, bar.mapFromItem(null, at));
+    }
 
     background: Rectangle {
         color: bar.settings.colours.panel
@@ -36,6 +43,7 @@ MenuBar {
     component Entry: MenuItem {
         id: entry
         property string keys
+        property color swatch: "transparent"
         width: parent?.width ?? implicitWidth
         implicitWidth: name.implicitWidth + hint.implicitWidth + bar.unit * 4.4
         implicitHeight: bar.unit * 2
@@ -47,8 +55,17 @@ MenuBar {
                 x: bar.unit * 0.4
                 anchors.verticalCenter: parent.verticalCenter
                 text: entry.text
-                color: entry.highlighted ? bar.settings.colours.ground : bar.settings.colours.text
+                color: !entry.enabled ? bar.settings.colours.soft : entry.highlighted ? bar.settings.colours.ground : bar.settings.colours.text
                 font.pixelSize: bar.unit
+            }
+            Rectangle {
+                visible: entry.swatch.a > 0
+                x: name.x + name.implicitWidth + bar.unit * 0.8
+                anchors.verticalCenter: parent.verticalCenter
+                width: bar.unit * 0.55
+                height: bar.unit * 1.25
+                radius: bar.unit * 0.12
+                color: entry.swatch
             }
             Text {
                 id: hint
@@ -87,21 +104,24 @@ MenuBar {
         Entry {
             property string does
             property bool more
+            property int row
+            enabled: does !== "close-project" || bar.workspace.projectCount > 1
             text: bar.settings.label(does) + (more ? "…" : "")
-            keys: (bar.settings.shortcuts.find(row => row.id === does) ?? {}).keys ?? ""
+            keys: row >= 0 ? "" : (bar.settings.shortcuts.find(row => row.id === does) ?? {}).keys ?? ""
             // The menu gives the focus back as it closes, so act after that.
-            onTriggered: Qt.callLater(bar.chosen, does)
+            onTriggered: Qt.callLater(bar.chosen, does, row)
         }
     }
     readonly property Component tools: Component {
         Sheet {
             id: list
+            property int row
             title: qsTr("New AI terminal")
             enabled: bar.workspace.toolNames.length > 0
             readonly property Component tool: Component {
                 Entry {
                     property int index
-                    onTriggered: bar.workspace.openToolAt(index)
+                    onTriggered: bar.workspace.openToolAt(index, list.row)
                 }
             }
             function fill() {
@@ -117,5 +137,22 @@ MenuBar {
         }
     }
 
-    Component.onCompleted: Menus.build(bar, bar, { "File": ["-", "quit"], "Edit": ["-", "settings…"] })
+    readonly property Component colours: Component {
+        Sheet {
+            id: choice
+            property int row
+            title: qsTr("Project colour")
+            readonly property Component colour: Component {
+                Entry {
+                    property int index
+                    swatch: bar.settings.projectColours[index]
+                    keys: index === bar.workspace.colourOfProject(choice.row) ? "✓" : ""
+                    onTriggered: bar.workspace.setProjectColour(index, choice.row)
+                }
+            }
+            Component.onCompleted: bar.workspace.colourNames().forEach((name, index) => addItem(colour.createObject(choice.contentItem, { text: name, index: index })))
+        }
+    }
+
+    Component.onCompleted: Menus.build(bar, bar, { "File": ["-", "quit"], "Edit": ["-", "settings…"], "Help": ["about"] })
 }

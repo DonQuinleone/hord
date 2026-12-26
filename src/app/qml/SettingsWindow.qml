@@ -66,6 +66,12 @@ Window {
         settings: window.settings
         unit: window.unit
     }
+    // Opens a list to choose from.
+    component Opener: Press {
+        required property string choice
+        Accessible.name: parent.title + ", " + text
+        onClicked: { picker.opener = this; picker.search(choice, []); }
+    }
     component Entry: Field {
         settings: window.settings
         unit: window.unit
@@ -158,12 +164,7 @@ Window {
             }
             Row2 {
                 title: qsTr("Font")
-                Press {
-                    id: font
-                    text: window.settings.font
-                    Accessible.name: qsTr("Font, %1").arg(text)
-                    onClicked: { picker.opener = font; picker.search("font", []); }
-                }
+                Opener { choice: "font"; text: window.settings.font }
             }
             Row2 {
                 title: qsTr("Theme")
@@ -175,12 +176,24 @@ Window {
                 }
             }
             Row2 {
+                title: qsTr("Dark theme")
+                Opener { choice: "dark-theme"; text: window.settings.darkTheme }
+            }
+            Row2 {
+                title: qsTr("Light theme")
+                Opener { choice: "light-theme"; text: window.settings.lightTheme }
+            }
+            Row2 {
                 title: qsTr("Project list")
                 Pick {
                     title: qsTr("Project list")
-                    value: window.settings.showProjects ? "show" : "hide"
-                    options: [["show", qsTr("Shown")], ["hide", qsTr("Hidden")]]
-                    onPicked: value => window.settings.showProjects = value === "show"
+                    value: !window.settings.showProjects ? "hidden" : window.settings.compactProjects ? "compact" : "full"
+                    options: [["full", qsTr("Full")], ["compact", qsTr("Compact")], ["hidden", qsTr("Hidden")]]
+                    onPicked: value => {
+                        window.settings.showProjects = value !== "hidden";
+                        if (value !== "hidden")
+                            window.settings.compactProjects = value === "compact";
+                    }
                 }
             }
         }

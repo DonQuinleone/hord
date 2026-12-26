@@ -9,7 +9,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "app/keymap.h"
-#include "core/terminal.h"
+#include "app/theme.h"
 
 class Settings : public QObject {
   Q_OBJECT
@@ -18,13 +18,19 @@ class Settings : public QObject {
   Q_PROPERTY(QString font READ font WRITE setFont NOTIFY changed)
   Q_PROPERTY(qreal fontSize READ fontSize WRITE setFontSize NOTIFY changed)
   Q_PROPERTY(QString theme READ theme WRITE setTheme NOTIFY changed)
+  Q_PROPERTY(QString darkTheme READ darkTheme NOTIFY changed)
+  Q_PROPERTY(QString lightTheme READ lightTheme NOTIFY changed)
   Q_PROPERTY(QString keymap READ keymapName WRITE setKeymapName NOTIFY changed)
   Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY changed)
   Q_PROPERTY(bool showProjects READ showProjects WRITE setShowProjects NOTIFY changed)
+  Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
+  Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
   Q_PROPERTY(QStringList inventories READ inventories NOTIFY changed)
   Q_PROPERTY(QVariantList ownTools READ ownTools NOTIFY changed)
   Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY changed)
+  Q_PROPERTY(QString version READ version CONSTANT)
+  Q_PROPERTY(QStringList credits READ credits CONSTANT)
   Q_PROPERTY(QVariantMap colours READ colours NOTIFY changed)
   Q_PROPERTY(QVariantList projectColours READ projectColours NOTIFY changed)
 
@@ -32,6 +38,8 @@ class Settings : public QObject {
   explicit Settings(QObject* parent = nullptr);
 
   static QString directory();
+  static QString version() { return HORD_VERSION; }
+  static QStringList credits();
   // The guide in docs, without its pictures.
   static QString guide();
   Q_INVOKABLE static void spaceOut(QQuickTextDocument* document, qreal unit);
@@ -44,12 +52,27 @@ class Settings : public QObject {
   void setFontSize(qreal size);
   QString theme() const { return value("theme", "system").toString(); }
   void setTheme(const QString& theme) { set("theme", theme); }
+  // The themes for a dark and a light window. "theme" says which is in use.
+  QString darkTheme() const { return value("darkTheme", Theme::all()[0].name).toString(); }
+  QString lightTheme() const { return value("lightTheme", Theme::all()[1].name).toString(); }
+  void setThemeFor(bool dark, const QString& name) { set(dark ? "darkTheme" : "lightTheme", name); }
+  // Uses a theme from now on, going dark or light to suit it.
+  void chooseTheme(const QString& name);
+  // Shows a theme without choosing it. An empty name ends that.
+  void previewTheme(const QString& name);
   QString keymapName() const;
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
   void setKeepRunning(bool keep) { set("keepRunning", keep); }
   bool showProjects() const { return value("showProjects", true).toBool(); }
   void setShowProjects(bool show) { set("showProjects", show); }
+  bool compactProjects() const { return value("compactProjects", false).toBool(); }
+  void setCompactProjects(bool compact) { set("compactProjects", compact); }
+  // In multiples of the label size. A width too small for names is compact.
+  qreal projectWidth() const;
+  void setProjectWidth(qreal width);
+  Q_INVOKABLE void resetProjectWidth();
+  Q_INVOKABLE void stepProjectWidth(int by);
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
   // Inventories as written in the settings, and as full paths.
@@ -75,9 +98,10 @@ class Settings : public QObject {
   Q_INVOKABLE void resetShortcut(const QString& action);
 
   bool dark() const;
-  QVariantMap colours() const;
-  QVariantList projectColours() const;
-  hord::Colours terminalColours() const;
+  const Theme& colourTheme() const;
+  QVariantMap colours() const { return colourTheme().window; }
+  QVariantList projectColours() const { return colourTheme().projects; }
+  hord::Colours terminalColours() const { return colourTheme().terminal; }
 
   Keymap& keymap() { return keymap_; }
   const Keymap& keymap() const { return keymap_; }
@@ -96,6 +120,7 @@ class Settings : public QObject {
   void setKeys(const QString& action, const QList<int>& sequence);
 
   QJsonObject values_;
+  QString preview_;
   bool readable_ = true;
   Keymap keymap_;
 };

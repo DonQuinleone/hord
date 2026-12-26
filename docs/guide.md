@@ -68,11 +68,17 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 | Next or previous project | Cmd+Shift+], Cmd+Shift+[ | Ctrl+Alt+Shift+Right, Ctrl+Alt+Shift+Left |
 | Terminal 1 to 9 | Cmd+1 to Cmd+9 | Alt+1 to Alt+9 |
 | Show or hide the project list | Cmd+B | Ctrl+Shift+B |
+| Compact project list | Cmd+Shift+B | Ctrl+Alt+Shift+B |
+| Wider or narrower project list | Cmd+Option+Right, Cmd+Option+Left | Alt+Shift+Right, Alt+Shift+Left |
 | Paste | Cmd+V | Ctrl+Shift+V |
 | Bigger, smaller or normal text | Cmd+=, Cmd+-, Cmd+0 | Ctrl+=, Ctrl+-, Ctrl+0 |
 | Scroll a page | Shift+Page Up, Shift+Page Down | Shift+Page Up, Shift+Page Down |
 
-A project has a name, a colour and a folder that its new terminals start in. Change them from the Projects menu.
+A project has a name, a colour and a folder that its new terminals start in. Change them from the Projects menu, or right-click a project or terminal in the list. A right click acts on that row and leaves the open terminal where it is.
+
+Drag the edge of the list to resize it, and double-click the edge to go back to the usual width. Make it narrow enough and it turns compact: a coloured block with the first letter of each project, and an icon and number for each terminal. A dot in place of the number means something happened there.
+
+![The compact project list](images/compact-dark.png)
 
 A word beside a terminal says what happened while you were elsewhere: Done after a command that took more than five seconds, Bell, Waiting when an AI tool wants you, and Ended. Press Return in an ended terminal to start it again.
 
@@ -94,6 +100,14 @@ Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventorie
 
 Terminals in the settings has a choice for when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
 
+## Themes
+
+Theme in the View menu lists Hord's own two themes and about 70 popular ones, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
+
+![The list of themes, with one shown in the window behind it](images/themes.png)
+
+Hord remembers one dark and one light theme. "Follow the system" switches between them with the rest of the computer. For the most contrast, try Modus Vivendi or Modus Operandi.
+
 ## Settings
 
 Cmd+, opens the settings. Use the arrow keys to choose a section, Tab to move through it and Escape to close it.
@@ -110,9 +124,13 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "fontSize": 14,
   "normalFontSize": 14,
   "theme": "system",
+  "darkTheme": "Kanagawa Wave",
+  "lightTheme": "Hord Light",
   "keymap": "vim",
   "keepRunning": true,
   "showProjects": true,
+  "compactProjects": false,
+  "projectWidth": 13.5,
   "optionAsAlt": "left",
   "ansible": ["~/ansible"],
   "tools": [{ "name": "My agent", "command": "my-agent --chat", "icon": "tool" }],
@@ -124,7 +142,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 ```
 
 - `fontSize` is any size from 6 to 200. The project list, search box and bottom bar scale with it. `normalFontSize` is the size Cmd+0 goes back to.
-- `theme` is `dark`, `light` or `system`.
+- `theme` is `dark`, `light` or `system`. `darkTheme` and `lightTheme` name the theme for each.
+- `projectWidth` is the width of the project list, in multiples of its text size.
 - `keymap` is `standard`, `vim`, `emacs` or `tmux`.
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.
 - `ansible` lists project folders, which use their own `ansible.cfg`, or inventory files.

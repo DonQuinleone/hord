@@ -41,9 +41,11 @@ qt_add_qml_module(hord-app
     src/app/shell.cpp src/app/shell.h
     src/app/switcher.cpp src/app/switcher.h
     src/app/terminalview.cpp src/app/terminalview.h
+    src/app/theme.cpp src/app/theme.h
     src/app/window.cpp src/app/window.h
     src/app/workspace.cpp src/app/workspace.h
   QML_FILES
+    src/app/qml/AboutWindow.qml
     src/app/qml/Choice.qml
     src/app/qml/Field.qml
     src/app/qml/GuideWindow.qml
@@ -58,10 +60,13 @@ qt_add_qml_module(hord-app
     src/app/qml/StatusBar.qml
     src/app/qml/menus.js
 )
+qt_add_resources(hord-app icon PREFIX / BASE packaging FILES packaging/icon.png)
 qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
+qt_add_resources(hord-app themes PREFIX / BASE src/app/themes FILES src/app/themes/themes.json)
 qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps
   FILES src/app/keymaps/standard.json src/app/keymaps/vim.json src/app/keymaps/emacs.json src/app/keymaps/tmux.json)
 target_include_directories(hord-app PUBLIC src src/app)
+target_compile_definitions(hord-app PUBLIC HORD_VERSION="${PROJECT_VERSION}")
 target_link_libraries(hord-app PUBLIC hord-core Qt6::Quick Qt6::Network)
 
 qt_add_executable(hord src/app/main.cpp)
@@ -100,7 +105,8 @@ qt_add_executable(window-test tests/window_test.cpp)
 target_link_libraries(window-test PRIVATE hord-app hord-appplugin Qt6::Test)
 add_dependencies(window-test hord-host)
 foreach(case jumpsAndCopies hasVimKeys choosesFromTheCommandList opensHostsAndTools organisesProjects
-    keepsTerminalsRunning endsKeptTerminalsNobodyOpened asksBeforeAPasteThatRuns hasSettings hasMenusInTheWindow changesShortcuts drawsImages drawsTheDesign restartsEndedTerminals keepsBrokenSettings keymapsAreValid readsHosts)
+    keepsTerminalsRunning endsKeptTerminalsNobodyOpened asksBeforeAPasteThatRuns hasSettings hasMenusInTheWindow changesShortcuts drawsImages drawsTheDesign restartsEndedTerminals keepsBrokenSettings keymapsAreValid readsHosts
+    actsOnOtherProjects resizesTheProjectList opensMenusOnTheProjectList leavesUnusedShortcutsAlone hasReadableThemes choosesThemes)
   add_test(NAME ${case} COMMAND window-test ${case})
   set_tests_properties(${case} PROPERTIES TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
 endforeach()

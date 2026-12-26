@@ -33,41 +33,22 @@ QString expanded(QString path) {
   return path;
 }
 
-struct Palette {
-  const char* ground;
-  const char* panel;
-  const char* raised;
-  const char* line;
-  const char* text;
-  const char* soft;
-  const char* block;
-  const char* onProject;
-  const char* projects[8];
-  const char* terminal[16];
-};
-
-constexpr Palette kDark = {
-    "#1f1f28", "#16161d", "#2a2a37", "#54546d", "#f2ecd0", "#c8c093", "#2d3348", "#16161d",
-    {"#5fc9d8", "#ff9e64", "#a6d06a", "#b8a0e0", "#ff8fa3", "#e6c384", "#8fb4f0", "#d0d0d8"},
-    {"#16161d", "#ff6b76", "#98bb6c", "#ffb454", "#8fb4f0", "#b8a0e0", "#7fd0c0", "#dcd7ba",
-     "#8a8a99", "#ff8f98", "#b2d684", "#ffc987", "#abc8f8", "#cdb9ee", "#9ee0d2", "#f2ecd0"}};
-
-constexpr Palette kLight = {
-    "#fbf8e6", "#ebe5c4", "#fffdf2", "#8a8468", "#23232f", "#4b4b5c", "#dde4f2", "#ffffff",
-    {"#00707f", "#a84600", "#466f0c", "#5b3a94", "#a8143f", "#7a5300", "#1f4f9c", "#4b4b5c"},
-    {"#23232f", "#a8142a", "#3f6318", "#8a4b00", "#1f4f9c", "#5b3a94", "#00646a", "#5a5a68",
-     "#4b4b5c", "#b81830", "#466f0c", "#8f5000", "#285db3", "#6a45a8", "#00707f", "#23232f"}};
-
-GhosttyColorRgb rgb(const char* name) {
-  const QColor colour(name);
-  return {static_cast<uint8_t>(colour.red()), static_cast<uint8_t>(colour.green()), static_cast<uint8_t>(colour.blue())};
-}
+constexpr qreal kProjectWidth = 13.5;
+constexpr qreal kNarrowest = 8;
+constexpr qreal kWidest = 40;
 
 }  // namespace
 
 QString Settings::directory() {
   if (const auto custom = qEnvironmentVariable("HORD_HOME"); !custom.isEmpty()) return custom;
   return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).replace("Library/Preferences", ".config") + "/hord";
+}
+
+QStringList Settings::credits() {
+  GhosttyString engine{};
+  ghostty_build_info(GHOSTTY_BUILD_INFO_VERSION_STRING, &engine);
+  return {tr("MIT licence"), "Qt " + QString(qVersion()), "libghostty-vt " + QString::fromUtf8(reinterpret_cast<const char*>(engine.ptr), engine.len),
+          tr("Themes from iTerm2 Color Schemes")};
 }
 
 QString Settings::guide() {
@@ -136,6 +117,9 @@ void Settings::load() {
   values_ = next;
   keymap_.load(keymapName(), values_.value("keys").toObject());
   if (const auto bad = keymap_.problems(); !bad.isEmpty()) emit problem(tr("Unknown shortcut: %1").arg(bad.join(", ")));
+  for (const auto& name : {darkTheme(), lightTheme()}) {
+    if (!Theme::find(name)) emit problem(tr("Unknown theme: %1").arg(name));
+  }
   emit changed();
 }
 
@@ -290,30 +274,43 @@ void Settings::resetShortcut(const QString& action) {
 QJsonArray Settings::tools() const { return value("tools", QJsonArray()).toArray(); }
 
 bool Settings::dark() const {
+  if (const auto* theme = Theme::find(preview_)) return theme->terminal.dark;
   const auto choice = theme();
   if (choice == "dark" || choice == "light") return choice == "dark";
   return QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
 }
 
-QVariantMap Settings::colours() const {
-  const auto& p = dark() ? kDark : kLight;
-  return {{"ground", p.ground}, {"panel", p.panel}, {"raised", p.raised}, {"line", p.line},
-          {"text", p.text},     {"soft", p.soft},   {"block", p.block},   {"onProject", p.onProject}};
+const Theme& Settings::colourTheme() const {
+  if (const auto* theme = Theme::find(preview_)) return *theme;
+  const auto* theme = Theme::find(dark() ? darkTheme() : lightTheme());
+  return theme && theme->terminal.dark == dark() ? *theme : Theme::all()[dark() ? 0 : 1];
 }
 
-QVariantList Settings::projectColours() const {
-  QVariantList result;
-  for (const char* colour : (dark() ? kDark : kLight).projects) result.append(QString(colour));
-  return result;
+void Settings::chooseTheme(const QString& name) {
+  const auto* chosen = Theme::find(name);
+  if (!chosen) return;
+  const bool dark = chosen->terminal.dark;
+  setThemeFor(dark, name);
+  if (this->dark() != dark) setTheme(dark ? "dark" : "light");
 }
 
-hord::Colours Settings::terminalColours() const {
-  const auto& p = dark() ? kDark : kLight;
-  hord::Colours colours;
-  colours.dark = dark();
-  colours.background = rgb(p.ground);
-  colours.foreground = rgb(p.text);
-  colours.cursor = rgb(p.text);
-  for (size_t i = 0; i < 16; ++i) colours.palette[i] = rgb(p.terminal[i]);
-  return colours;
+void Settings::previewTheme(const QString& name) {
+  if (name == preview_) return;
+  preview_ = name;
+  emit changed();
+}
+
+qreal Settings::projectWidth() const { return qBound(kNarrowest, value("projectWidth", kProjectWidth).toDouble(), kWidest); }
+
+void Settings::setProjectWidth(qreal width) {
+  set("compactProjects", width < kNarrowest - 1);
+  if (!compactProjects()) set("projectWidth", qBound(kNarrowest, width, kWidest));
+}
+
+void Settings::resetProjectWidth() { setProjectWidth(kProjectWidth); }
+
+void Settings::stepProjectWidth(int by) {
+  set("showProjects", true);
+  if (!compactProjects()) return setProjectWidth(by < 0 && projectWidth() <= kNarrowest ? 0 : projectWidth() + 2 * by);
+  if (by > 0) set("compactProjects", false);
 }

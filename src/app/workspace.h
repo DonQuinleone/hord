@@ -24,12 +24,13 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(Session* current READ current NOTIFY currentChanged)
   Q_PROPERTY(QString projectName READ projectName NOTIFY currentChanged)
   Q_PROPERTY(int projectColour READ projectColour NOTIFY currentChanged)
+  Q_PROPERTY(int projectCount READ projectCount NOTIFY currentChanged)
   Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
   Q_PROPERTY(QStringList foundTools READ foundTools NOTIFY toolsChanged)
   Q_PROPERTY(QStringList inventoryStatus READ inventoryStatus NOTIFY inventoryStatusChanged)
 
  public:
-  enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole };
+  enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole };
 
   struct Project {
     QString name;
@@ -52,21 +53,29 @@ class Workspace : public QAbstractListModel {
   QStringList toolNames() const;
   QStringList foundTools() const;
   QStringList inventoryStatus() const { return hosts_.status(); }
-  Q_INVOKABLE void openToolAt(int index);
+  Q_INVOKABLE void openToolAt(int index, int row = -1);
 
   Session* current() const;
   QString projectName() const;
   int projectColour() const;
+  int projectCount() const { return static_cast<int>(projects_.size()); }
+  Q_INVOKABLE static QStringList colourNames();
 
   Q_INVOKABLE void newShell();
+  // Puts the next new terminal in the project of this row.
+  Q_INVOKABLE void aim(int row);
   Q_INVOKABLE void newProject(const QString& name);
-  Q_INVOKABLE void rename(const QString& name);
-  Q_INVOKABLE void renameProject(const QString& name);
-  Q_INVOKABLE void setProjectColour(int colour);
-  Q_INVOKABLE void setProjectFolder(const QString& folder);
-  Q_INVOKABLE QString projectFolder() const;
-  Q_INVOKABLE void closeTerminal();
-  Q_INVOKABLE void closeProject();
+  // These act on one row of the list, or on what is open when there is no row.
+  Q_INVOKABLE void rename(const QString& name, int row = -1);
+  Q_INVOKABLE void renameProject(const QString& name, int row = -1);
+  Q_INVOKABLE void setProjectColour(int colour, int row = -1);
+  Q_INVOKABLE void setProjectFolder(const QString& folder, int row = -1);
+  Q_INVOKABLE QString terminalName(int row = -1) const;
+  Q_INVOKABLE QString nameOfProject(int row = -1) const;
+  Q_INVOKABLE int colourOfProject(int row = -1) const;
+  Q_INVOKABLE QString projectFolder(int row = -1) const;
+  Q_INVOKABLE void closeTerminal(int row = -1);
+  Q_INVOKABLE void closeProject(int row = -1);
   Q_INVOKABLE void step(int by);
   Q_INVOKABLE void stepProject(int by);
   Q_INVOKABLE void selectRow(int row);
@@ -89,6 +98,12 @@ class Workspace : public QAbstractListModel {
   void add(Session::Spec spec);
   Session* adopt(Project& project, Session::Spec spec);
   void changeRows();
+  struct Place {
+    size_t project = 0;
+    size_t session = 0;
+  };
+  Place at(int row) const;
+  Session* sessionAt(Place place) const;
   void findTools();
   Project& project() { return projects_[project_]; }
   QString path() const { return Settings::directory() + "/projects.json"; }
@@ -100,5 +115,6 @@ class Workspace : public QAbstractListModel {
   std::vector<Project> projects_;
   size_t project_ = 0;
   size_t session_ = 0;
+  int target_ = -1;
   bool readable_ = true;
 };
