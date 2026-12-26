@@ -77,6 +77,7 @@ void Terminal::noteInput(std::string_view input) {
     typing_.reset();
     return;
   }
+  if (typing_ && typedElsewhere()) typing_.reset();
   while (!input.empty()) {
     if (input.starts_with(kPasteStart)) {
       pasting_ = true;
@@ -106,6 +107,19 @@ void Terminal::noteInput(std::string_view input) {
     }
     input.remove_prefix(1);
   }
+}
+
+// Whether the typing so far answered a program that reads single keys, such as
+// one that asks "y/n", and the shell has since shown a new prompt.
+bool Terminal::typedElsewhere() const {
+  const auto at = position(typing_);
+  const auto marks = entered();
+  if (!at || marks.empty() || firstRow(cursor().y) <= at->y) return false;
+  const auto prompt = lineBefore(marks.back());
+  const auto before = lineBefore(*at);
+  const auto current = lineBefore(cursor());
+  if (prompt.empty() || blank(current) || current.back() != prompt.back()) return false;
+  return blank(before) || before.back() != prompt.back();
 }
 
 void Terminal::submit() {
