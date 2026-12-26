@@ -38,7 +38,10 @@ Session::Session(Spec spec, Settings* settings, QObject* parent)
   connect(&retry_, &QTimer::timeout, this, &Session::attach);
   connect(&socket_, &QLocalSocket::connected, this, &Session::sendSettings);
   connect(&socket_, &QLocalSocket::readyRead, this, &Session::receive);
-  connect(&socket_, &QLocalSocket::disconnected, this, &Session::finish);
+  // Being turned away before seeing the terminal is an error, handled below.
+  connect(&socket_, &QLocalSocket::disconnected, this, [this] {
+    if (terminal_) finish();
+  });
   connect(&socket_, &QLocalSocket::errorOccurred, this, [this](QLocalSocket::LocalSocketError) {
     if (terminal_ || closing_) return;
     if (!launched_) {
@@ -174,7 +177,7 @@ void Session::receive() {
   const QByteArray bytes = socket_.readAll();
   const bool ok = reader_.feed({bytes.constData(), static_cast<size_t>(bytes.size())},
                                [this](Frame type, std::string_view body) { handle(type, body); });
-  if (!ok) return socket_.abort();
+  if (!ok) return finish();
   if (!terminal_) return;
 
   if (terminal_->busy()) {
@@ -199,7 +202,7 @@ void Session::handle(Frame type, std::string_view body) {
         // Left by another version of Hord. It cannot be shown, so it must not linger.
         write(Frame::End, {});
         socket_.flush();
-        return socket_.abort();
+        return finish();
       }
       listen();
       if (sized_) write(Frame::Resize, encodeSize(size_));

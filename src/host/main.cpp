@@ -36,6 +36,7 @@ constexpr size_t kMaxBacklog = 4 * 1024 * 1024;
 
 struct Host {
   Terminal terminal;
+  std::string path;
   int pty = -1;
   int listener = -1;
   int client = -1;
@@ -142,7 +143,7 @@ void handle(Host& host, Frame type, std::string_view body) {
   }
 }
 
-int run(Host& host) {
+void run(Host& host) {
   char buffer[65536];
   const auto deadline = Clock::now() + kFirstWindowTimeout;
   while (!host.ending) {
@@ -169,7 +170,8 @@ int run(Host& host) {
     const int ready = poll(fds, 3, timeout);
     if (ready < 0) {
       if (errno == EINTR) continue;
-      return 1;
+      host.ending = true;
+      break;
     }
 
     if (fds[2].revents & (POLLIN | POLLHUP | POLLERR)) {
@@ -196,7 +198,7 @@ int run(Host& host) {
     }
     if (!host.toPty.empty() && !drain(host.pty, host.toPty)) break;
 
-    if (fds[0].revents & POLLIN) {
+    if (!host.ending && fds[0].revents & POLLIN) {
       const int next = accept(host.listener, nullptr, nullptr);
       if (next >= 0) {
         const bool keep = host.keep;
@@ -212,6 +214,10 @@ int run(Host& host) {
     if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
   }
 
+  // The program can take its time to end. Until then a new window must not find
+  // this terminal, and afterwards the path may belong to its replacement.
+  unlink(host.path.c_str());
+  close(host.listener);
   if (host.ending) kill(-host.child, SIGHUP);
   close(host.pty);
   int status = 0;
@@ -223,7 +229,6 @@ int run(Host& host) {
     fcntl(host.client, F_SETFL, 0);
     drain(host.client, host.toClient);
   }
-  return 0;
 }
 
 }  // namespace
@@ -248,6 +253,7 @@ int main(int argc, char** argv) {
   installPngDecoder();
   Host host(size);
   host.remote = remote;
+  host.path = path;
   host.listener = listenOn(path);
   if (host.listener < 0) {
     std::perror("hord-host: cannot listen");
@@ -295,7 +301,6 @@ int main(int argc, char** argv) {
   };
   ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, reinterpret_cast<const void*>(scheme));
 
-  const int status = run(host);
-  unlink(path.c_str());
-  return status;
+  run(host);
+  return 0;
 }
