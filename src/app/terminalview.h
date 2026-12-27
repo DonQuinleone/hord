@@ -182,6 +182,8 @@ class TerminalView : public QQuickItem {
   // Runs while a program holds back what it draws, and ends a hold that takes
   // too long.
   QTimer hold_;
+  // Passes on the size once everything that changes it has been done.
+  QTimer fit_;
   // Whether copies_ has a whole picture that was not drawn yet.
   bool kept_ = false;
   QTimer animation_, blink_;

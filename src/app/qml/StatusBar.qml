@@ -189,15 +189,15 @@ Rectangle {
             id: detail
             text: {
                 const t = bar.terminal;
-                if (t.first >= 0)
+                if (t?.first >= 0)
                     return t.first === t.last ? qsTr("Command %1 of %2").arg(t.first + 1).arg(t.commandCount)
                                               : qsTr("Commands %1 to %2 of %3").arg(t.first + 1).arg(t.last + 1).arg(t.commandCount);
-                if (t.commandMode)
+                if (t?.commandMode)
                     return qsTr("Command mode");
                 const state = bar.shown ? bar.workspace.current?.state : "";
                 if (state === qsTr("Waiting"))
                     return qsTr("Waiting for you");
-                return state || (t.scrolledBack ? qsTr("Scrolled back") : "");
+                return state || (t?.scrolledBack ? qsTr("Scrolled back") : "");
             }
             font.weight: Font.DemiBold
         }

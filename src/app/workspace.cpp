@@ -135,6 +135,21 @@ void Workspace::load() {
                                t["kind"].toString("shell"), t["icon"].toString("shell"), t["command"].toString(),
                                t["folder"].toString(stored["folder"].toString())});
     }
+    const auto& sessions = projects_.back().sessions;
+    for (const auto& split : stored["splits"].toArray()) {
+      std::vector<Panes::Pane> panes;
+      for (const auto& item : split.toArray()) {
+        const auto pane = item.toObject();
+        const auto terminal = size_t(pane["terminal"].toInt(-1)), from = size_t(pane["from"].toInt(-1));
+        if (terminal >= sessions.size()) break;
+        const auto shares = [&](const Session* session) { return std::any_of(panes.begin(), panes.end(), [&](const auto& p) { return p.session == session; }); };
+        auto* session = sessions[terminal].get();
+        auto* parent = from < sessions.size() ? sessions[from].get() : nullptr;
+        if (shares(session) || splitWith(projects_.back(), session) || (!panes.empty() && !shares(parent))) break;
+        panes.push_back({session, panes.empty() ? nullptr : parent, pane["below"].toBool(), qBound(0.1, pane["share"].toDouble(0.5), 0.9)});
+      }
+      if (panes.size() > 1) projects_.back().splits.emplace_back(std::move(panes));
+    }
   }
   window_ = root["window"].toObject();
   project_ = static_cast<size_t>(qMax(0, root["project"].toInt()));
@@ -148,7 +163,9 @@ void Workspace::load() {
     std::erase_if(p.sessions, [&](const auto& s) {
       if (s->reconnect()) return false;
       s->restoreHistory();
-      return opens != "terminals";
+      if (opens == "terminals") return false;
+      leaveSplit(p, s.get());
+      return true;
     });
     const auto found = std::find_if(p.sessions.begin(), p.sessions.end(), [&](const auto& s) { return s.get() == open; });
     p.open = found == p.sessions.end() ? 0 : static_cast<size_t>(found - p.sessions.begin());
@@ -163,6 +180,7 @@ void Workspace::load() {
       if (known != projects_.end()) {
         project.sessions = std::move(known->sessions);
         project.open = known->open;
+        project.splits = std::move(known->splits);
         projects_.erase(known);
       }
       chosen.push_back(std::move(project));
@@ -179,10 +197,114 @@ void Workspace::load() {
     return newShell();
   }
   project_ = qMin(project_, projects_.size() - 1);
-  if (auto* session = current()) {
-    session->setCurrent(true);
-    session->start();
+  show();
+}
+
+Panes* Workspace::splitWith(Project& project, const Session* session) {
+  const auto found = std::find_if(project.splits.begin(), project.splits.end(), [&](const Panes& panes) { return panes.indexOf(session) >= 0; });
+  return found == project.splits.end() ? nullptr : &*found;
+}
+
+Session* Workspace::leaveSplit(Project& project, const Session* session) {
+  auto* panes = splitWith(project, session);
+  auto* heir = panes ? panes->remove(session) : nullptr;
+  std::erase_if(project.splits, [](const Panes& split) { return split.all().size() < 2; });
+  return heir;
+}
+
+Panes Workspace::shownPanes() const {
+  if (project_ < projects_.size() && !zoomed_) {
+    for (const auto& panes : project().splits) {
+      if (panes.indexOf(current()) >= 0) return panes;
+    }
   }
+  return Panes(current());
+}
+
+void Workspace::show() {
+  const auto panes = shownPanes();
+  for (const auto& p : projects_) {
+    for (const auto& s : p.sessions) {
+      const bool shown = panes.indexOf(s.get()) >= 0;
+      s->setCurrent(s.get() == current(), shown);
+      if (shown && !s->ended()) s->start();
+    }
+  }
+}
+
+QVariantList Workspace::panes() const {
+  QVariantList result;
+  const auto shown = shownPanes();
+  const auto places = shown.places();
+  for (qsizetype i = 0; i < places.size(); ++i) {
+    result.append(QVariantMap{{"session", QVariant::fromValue(shown.all()[size_t(i)].session)}, {"place", places[i]}});
+  }
+  return result;
+}
+
+QVariantList Workspace::dividers() const {
+  QVariantList result;
+  for (const auto& divider : shownPanes().dividers()) {
+    result.append(QVariantMap{{"room", divider.room}, {"below", divider.below}, {"share", divider.share}});
+  }
+  return result;
+}
+
+int Workspace::pane() const { return qMax(0, shownPanes().indexOf(current())); }
+
+void Workspace::selectPane(int pane) {
+  const auto shown = shownPanes();
+  if (pane < 0 || size_t(pane) >= shown.all().size()) return;
+  const auto& sessions = project().sessions;
+  const auto found = std::find_if(sessions.begin(), sessions.end(), [&](const auto& s) { return s.get() == shown.all()[size_t(pane)].session; });
+  if (found != sessions.end() && found->get() != current()) select(project_, size_t(found - sessions.begin()));
+}
+
+void Workspace::split(bool below) {
+  auto* from = current();
+  if (!from) return newShell();
+  zoomed_ = false;
+  target_ = -1;
+  if (!splitWith(project(), from)) project().splits.emplace_back(from);
+  const auto next = project().open + 1;
+  auto& sessions = project().sessions;
+  auto spec = named({.id = {}, .name = tr("Shell"), .kind = "shell", .icon = "shell", .command = {}, .folder = {}});
+  spec.folder = from->folder();
+  auto* added = adopt(project(), std::move(spec));
+  splitWith(project(), from)->split(from, added, below);
+  std::rotate(sessions.begin() + ptrdiff_t(next), sessions.end() - 1, sessions.end());
+  project().collapsed = false;
+  select(project_, next);
+}
+
+void Workspace::moveDivider(int divider, double share) {
+  auto* panes = splitWith(project(), current());
+  if (!panes || zoomed_) return;
+  panes->setShare(divider, share);
+  emit currentChanged();
+  save_.start();
+}
+
+void Workspace::growPane(double by) {
+  auto* panes = splitWith(project(), current());
+  if (!panes || zoomed_) return;
+  panes->grow(current(), by);
+  emit currentChanged();
+  save_.start();
+}
+
+void Workspace::stepPane(const QString& side) {
+  zoomed_ = false;
+  const auto shown = shownPanes();
+  const auto* next = shown.beside(current(), side == "left" ? Panes::Left : side == "right" ? Panes::Right : side == "up" ? Panes::Up : Panes::Down);
+  if (next) selectPane(shown.indexOf(next));
+  else select(project_, project().open);
+}
+
+void Workspace::zoomPane() {
+  if (!splitWith(project(), current())) return;
+  zoomed_ = !zoomed_;
+  select(project_, project().open);
 }
 
 void Workspace::setWindow(const QJsonObject& window) {
@@ -230,7 +352,24 @@ void Workspace::save() const {
       const auto& spec = s->spec();
       terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}, {"folder", s->folder()}, {"groups", QJsonArray::fromStringList(spec.groups)}});
     }
-    projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"open", int(p.open)}, {"collapsed", p.collapsed}, {"terminals", terminals}});
+    const auto numberOf = [&](const Session* session) {
+      return int(std::find_if(p.sessions.begin(), p.sessions.end(), [&](const auto& s) { return s.get() == session; }) - p.sessions.begin());
+    };
+    QJsonArray splits;
+    for (const auto& panes : p.splits) {
+      QJsonArray split;
+      for (const auto& pane : panes.all()) {
+        QJsonObject item{{"terminal", numberOf(pane.session)}};
+        if (pane.from) {
+          item["from"] = numberOf(pane.from);
+          item["below"] = pane.below;
+          item["share"] = pane.share;
+        }
+        split.append(item);
+      }
+      splits.append(split);
+    }
+    projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"open", int(p.open)}, {"collapsed", p.collapsed}, {"terminals", terminals}, {"splits", splits}});
   }
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly)) return;
@@ -293,26 +432,26 @@ QString Workspace::terminalName(int row) const {
 
 void Workspace::select(size_t project, size_t session) {
   if (project >= projects_.size()) return;
-  if (auto* old = current()) old->setCurrent(false);
+  const auto* before = current();
   project_ = project;
   const auto count = projects_[project].sessions.size();
   projects_[project].open = count == 0 ? 0 : qMin(session, count - 1);
-  if (auto* next = current()) {
-    next->setCurrent(true);
-    if (!next->ended()) next->start();
-  }
+  if (current() != before) zoomed_ = false;
+  show();
   changeRows();
 }
 
 void Workspace::aim(int row) { target_ = row < 0 ? -1 : static_cast<int>(at(row).project); }
 
 void Workspace::add(Session::Spec spec) {
-  if (target_ >= 0 && target_ < projectCount()) {
-    if (auto* old = current()) old->setCurrent(false);
-    project_ = static_cast<size_t>(target_);
-  }
+  if (target_ >= 0 && target_ < projectCount()) project_ = static_cast<size_t>(target_);
   target_ = -1;
   project().collapsed = false;
+  adopt(project(), named(std::move(spec)));
+  select(project_, project().sessions.size() - 1);
+}
+
+Session::Spec Workspace::named(Session::Spec spec) const {
   spec.id = newId();
   spec.folder = project().folder;
   // Tell apart terminals that would share a name.
@@ -320,8 +459,7 @@ void Workspace::add(Session::Spec spec) {
   for (int n = 2; std::any_of(project().sessions.begin(), project().sessions.end(), [&](const auto& s) { return s->name() == spec.name; }); ++n) {
     spec.name = base + " " + QString::number(n);
   }
-  adopt(project(), std::move(spec));
-  select(project_, project().sessions.size() - 1);
+  return spec;
 }
 
 void Workspace::newShell() { add({.id = {}, .name = tr("Shell"), .kind = "shell", .icon = "shell", .command = {}, .folder = {}}); }
@@ -363,7 +501,6 @@ void Workspace::newProject(const QString& name) {
       break;
     }
   }
-  if (auto* old = current()) old->setCurrent(false);
   projects_.push_back({.name = name.trimmed(), .colour = colour, .folder = {}, .sessions = {}});
   project_ = projects_.size() - 1;
   newShell();
@@ -408,6 +545,7 @@ void Workspace::moveTerminal(Place from, Place to) {
   auto& target = projects_[to.project];
   const auto* moved = sessionAt(from);
   const bool follow = moved == current();
+  if (from.project != to.project) leaveSplit(source, moved);
   const auto* before = sessionAt({from.project, source.open});
   const auto* there = sessionAt({to.project, target.open});
   auto owned = std::move(source.sessions[from.session]);
@@ -423,6 +561,7 @@ void Workspace::moveTerminal(Place from, Place to) {
   reopen(source, before);
   reopen(target, follow ? moved : there);
   if (follow) project_ = to.project;
+  show();
   changeRows();
 }
 
@@ -500,13 +639,18 @@ void Workspace::closeTerminal(int row) {
   auto* session = sessionAt(place);
   if (!session) return closeProject(row);
   session->close();
-  auto& sessions = projects_[place.project].sessions;
+  auto& project = projects_[place.project];
+  auto& sessions = project.sessions;
+  const auto* heir = leaveSplit(project, session);
+  const auto* next = place.session == project.open ? heir : sessionAt({place.project, project.open});
+  if (session == current()) zoomed_ = false;
   auto owned = std::move(sessions[place.session]);
   sessions.erase(sessions.begin() + static_cast<ptrdiff_t>(place.session));
   owned.release()->deleteLater();
-  auto& open = projects_[place.project].open;
-  if (place.project == project_ && place.session == open) return select(project_, open);
-  if (open > 0 && place.session <= open) --open;
+  const auto found = std::find_if(sessions.begin(), sessions.end(), [&](const auto& s) { return s.get() == next; });
+  if (found != sessions.end()) project.open = static_cast<size_t>(found - sessions.begin());
+  else if (project.open >= sessions.size()) project.open = sessions.empty() ? 0 : sessions.size() - 1;
+  if (place.project == project_) return select(project_, project.open);
   changeRows();
 }
 

@@ -71,7 +71,8 @@ class Session : public QObject {
   void resize(const hord::Size& size);
   void close();
   void leaveRunning();
-  void setCurrent(bool current);
+  // Whether it is the one in front, and whether it is in the window at all.
+  void setCurrent(bool current, bool shown);
 
  signals:
   void changed();
@@ -126,4 +127,5 @@ class Session : public QObject {
   bool ended_ = false;
   bool closing_ = false;
   bool current_ = false;
+  bool shown_ = false;
 };

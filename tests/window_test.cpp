@@ -30,11 +30,15 @@ constexpr auto kMod = Qt::ControlModifier;
 constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier;
 constexpr auto kCtrl = Qt::MetaModifier;
 constexpr auto kSuper = Qt::ControlModifier;
+constexpr auto kSplit = Qt::ControlModifier | Qt::MetaModifier;
+constexpr auto kNumber = Qt::ControlModifier;
 #else
 constexpr auto kMod = Qt::ControlModifier | Qt::ShiftModifier;
 constexpr auto kModShift = Qt::ControlModifier | Qt::ShiftModifier | Qt::AltModifier;
 constexpr auto kCtrl = Qt::ControlModifier;
 constexpr auto kSuper = Qt::MetaModifier;
+constexpr auto kSplit = Qt::ControlModifier | Qt::AltModifier;
+constexpr auto kNumber = Qt::AltModifier;
 #endif
 
 namespace {
@@ -56,7 +60,7 @@ struct App {
     window = owned.get();
     if (!window) return;
     window->resize(1200, 760);
-    view = window->findChild<TerminalView*>("terminal");
+    view = pane();
     window->requestActivate();
     QVERIFY(QTest::qWaitForWindowActive(window));
   }
@@ -64,6 +68,8 @@ struct App {
   void type(const QString& text) {
     for (const QChar c : text) QTest::keyClick(window, c.toLatin1());
   }
+  // The view of the terminal that the keyboard goes to.
+  TerminalView* pane() const { return window->property("terminal").value<TerminalView*>(); }
   hord::Terminal* terminal() const { return workspace.current() ? workspace.current()->terminal() : nullptr; }
   bool atPrompt() const { return terminal() && !terminal()->busy() && cursor() == 5; }
   int cursor() const {
@@ -211,7 +217,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTest::mouseClick(app.window, Qt::LeftButton, kMod, cell(1, 3));
     QCOMPARE(browser.opened, QStringList({"https://example.com/marked", longOne}));
 
-    auto* address = app.window->findChild<QQuickItem*>("address");
+    auto* address = app.view->findChild<QQuickItem*>("address");
     QTest::mouseMove(app.window, cell(2, 1));
     QVERIFY(!address->isVisible());
     const bool shift = Qt::KeyboardModifiers(kMod) & Qt::ShiftModifier;
@@ -454,6 +460,105 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.key(Qt::Key_Return);
     QCOMPARE(app.view->first(), 0);
     QVERIFY(app.view->hasActiveFocus());
+  }
+
+  void splitsTheWindow() {
+    const auto length = [](const Session* session, GhosttyTerminalData what) {
+      uint16_t size = 0;
+      if (session->terminal()) ghostty_terminal_get(session->terminal()->handle(), what, &size);
+      return int(size);
+    };
+    const auto columns = [&](const Session* session) { return length(session, GHOSTTY_TERMINAL_DATA_COLS); };
+    const auto rows = [&](const Session* session) { return length(session, GHOSTTY_TERMINAL_DATA_ROWS); };
+    QDir().mkpath(home_.path() + "/logs");
+    int wide = 0, high = 0;
+    {
+      App app;
+      QTRY_VERIFY(app.atPrompt());
+      auto* first = app.workspace.current();
+      wide = columns(first);
+      high = rows(first);
+      app.run("cd logs");
+      app.key(Qt::Key_D, kMod);
+      QTRY_VERIFY(app.atPrompt());
+      auto* second = app.workspace.current();
+      QVERIFY(second != first);
+      QCOMPARE(app.workspace.panes().size(), 2);
+      QTRY_VERIFY(columns(first) < wide / 2 + 1 && columns(second) < wide / 2 + 1);
+      QCOMPARE(rows(first), high);
+      app.run("basename \"$PWD\"");
+      QCOMPARE(app.terminal()->output(0), "logs");
+      QCOMPARE(app.pane()->session(), second);
+      QVERIFY(app.pane()->hasActiveFocus());
+
+      app.key(Qt::Key_D, kModShift);
+      QTRY_VERIFY(app.atPrompt());
+      auto* third = app.workspace.current();
+      QTRY_VERIFY(rows(second) < high / 2 + 1 && rows(third) < high / 2 + 1);
+      QCOMPARE(rows(first), high);
+      app.shot("splits");
+
+      // Output goes on arriving in all of them, and only one gets the keys.
+      app.key(Qt::Key_Left, kSplit);
+      QCOMPARE(app.workspace.current(), first);
+      QVERIFY(app.pane()->hasActiveFocus());
+      app.run("echo left");
+      QCOMPARE(third->terminal()->commandCount(), size_t(0));
+      app.key(Qt::Key_Right, kSplit);
+      QCOMPARE(app.workspace.current(), second);
+      app.key(Qt::Key_Down, kSplit);
+      QCOMPARE(app.workspace.current(), third);
+      app.key(Qt::Key_Down, kSplit);
+      QCOMPARE(app.workspace.current(), third);
+      app.key(Qt::Key_Up, kSplit);
+      QCOMPARE(app.workspace.current(), second);
+
+      const auto before = rows(second);
+      app.key(Qt::Key_Equal, kSplit);
+      QTRY_VERIFY(rows(second) > before);
+      const auto scene = [&](qreal x, qreal y) { return app.window->contentItem()->mapFromItem(app.pane()->parentItem(), QPointF(x * app.pane()->parentItem()->width(), y * app.pane()->parentItem()->height())).toPoint(); };
+      QTest::mousePress(app.window, Qt::LeftButton, {}, scene(0.5, 0.2) - QPoint(1, 0));
+      QTest::mouseMove(app.window, scene(0.6, 0.2));
+      QTest::mouseMove(app.window, scene(0.75, 0.2));
+      QTest::mouseRelease(app.window, Qt::LeftButton, {}, scene(0.75, 0.2));
+      QTRY_VERIFY(columns(first) > wide * 7 / 10 && columns(second) < wide * 3 / 10);
+      QTest::mouseClick(app.window, Qt::LeftButton, {}, scene(0.2, 0.5));
+      QCOMPARE(app.workspace.current(), first);
+
+      app.key(Qt::Key_Return, kModShift);
+      QCOMPARE(app.workspace.panes().size(), 1);
+      QTRY_COMPARE(columns(first), wide);
+      app.key(Qt::Key_Return, kModShift);
+      QCOMPARE(app.workspace.panes().size(), 3);
+      QTRY_VERIFY(columns(first) < wide * 8 / 10);
+
+      // One that isn't split has the window to itself.
+      app.key(Qt::Key_T, kMod);
+      QTRY_VERIFY(app.atPrompt());
+      QCOMPARE(app.workspace.panes().size(), 1);
+      QCOMPARE(columns(app.workspace.current()), wide);
+      app.key(Qt::Key_1, kNumber);
+      QCOMPARE(app.workspace.panes().size(), 3);
+      QCOMPARE(app.workspace.current(), first);
+    }
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.workspace.panes().size(), 3);
+    const auto session = [&](int pane) { return app.workspace.panes()[pane].toMap()["session"].value<Session*>(); };
+    auto *left = session(0), *above = session(1), *below = session(2);
+    QCOMPARE(app.workspace.current(), left);
+    QTRY_VERIFY(columns(left) > wide * 7 / 10 && columns(above) < wide * 3 / 10 && rows(above) > rows(below));
+    // What closes leaves its room to what it was split with.
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(app.workspace.panes().size(), 2);
+    QCOMPARE(app.workspace.current(), above);
+    QTRY_COMPARE(columns(above), wide);
+    QVERIFY(app.pane()->hasActiveFocus());
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(app.workspace.current(), below);
+    QTRY_COMPARE(rows(below), high);
+    QCOMPARE(app.workspace.panes().size(), 1);
+    QVERIFY(app.pane()->hasActiveFocus());
   }
 
   void opensHostsAndTools() {
@@ -1077,7 +1182,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QSKIP("macOS has its own menu bar");
 #endif
     App app;
-    QTRY_VERIFY(app.atPrompt() && app.view->y() > 0);
+    QTRY_VERIFY(app.atPrompt() && app.view->mapToScene({}).y() > 0);
     // Drawing a frame puts the menu titles in their places.
     app.window->grabWindow();
     const auto open = [&](int downs) {
@@ -1106,7 +1211,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QSKIP("macOS draws its own menus");
 #endif
     App app;
-    QTRY_VERIFY(app.atPrompt() && app.view->y() > 0);
+    QTRY_VERIFY(app.atPrompt() && app.view->mapToScene({}).y() > 0);
     app.workspace.newProject("Web");
     app.window->grabWindow();
     auto* list = app.window->findChild<QQuickItem*>("projects");

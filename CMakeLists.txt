@@ -46,6 +46,7 @@ qt_add_qml_module(hord-app
     src/app/keys.cpp src/app/keys.h
     src/app/logos.cpp src/app/logos.h
     src/app/macros.cpp src/app/macros.h
+    src/app/panes.cpp src/app/panes.h
     src/app/parts.cpp src/app/parts.h
     src/app/preferences.cpp src/app/preferences.h
     src/app/secret.cpp src/app/secret.h
@@ -61,6 +62,7 @@ qt_add_qml_module(hord-app
   QML_FILES
     src/app/qml/AboutWindow.qml
     src/app/qml/Choice.qml
+    src/app/qml/Divider.qml
     src/app/qml/EmptyProject.qml
     src/app/qml/Field.qml
     src/app/qml/GuideWindow.qml
@@ -74,6 +76,7 @@ qt_add_qml_module(hord-app
     src/app/qml/SettingsWindow.qml
     src/app/qml/ShortcutList.qml
     src/app/qml/StatusBar.qml
+    src/app/qml/TerminalPane.qml
     src/app/qml/menus.js
 )
 qt_add_resources(hord-app icon PREFIX / BASE packaging FILES packaging/icon.png)
