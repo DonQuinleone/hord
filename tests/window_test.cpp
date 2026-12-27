@@ -1,5 +1,6 @@
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QProcess>
 #include <QQmlEngine>
 #include <QQuickWindow>
 #include <QStandardPaths>
@@ -133,6 +134,10 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     for (const QString name : {"bash", "zsh", "fish"}) {
       const auto shell = QStandardPaths::findExecutable(name, kSystemPath.split(':'));
       if (shell.isEmpty()) continue;
+      if (name == "bash" && QProcess::execute(shell, {"-c", "((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] >= 404))"}) != 0) {
+        qInfo() << shell << "is too old to mark commands";
+        continue;
+      }
       const auto real = qgetenv("SHELL");
       for (const bool remote : {false, true}) {
         qInfo() << name << (remote ? "over ssh" : "here");
