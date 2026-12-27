@@ -547,6 +547,7 @@ void TerminalView::mousePressEvent(QMouseEvent* event) {
   if (event->button() != Qt::LeftButton) return;
   clearTextSelection();
   dragging_ = true;
+  selecting_ = false;
   const auto cell = cellAt(event->position());
   dragStart_ = {uint16_t(cell.x()), uint32_t(cell.y()) + uint32_t(viewportTop())};
   redraw();
@@ -563,6 +564,9 @@ void TerminalView::mouseMoveEvent(QMouseEvent* event) {
   if (event->position().y() < 0) scrollBy(-1);
   if (event->position().y() > height()) scrollBy(1);
   const auto end = cellAt(event->position());
+  // A click that trembles is still a click.
+  if (!selecting_ && end.x() == dragStart_.x && uint32_t(end.y()) + uint32_t(viewportTop()) == dragStart_.y) return;
+  selecting_ = true;
   GhosttySelection selection{};
   GhosttyPoint point{};
   point.tag = GHOSTTY_POINT_TAG_SCREEN;

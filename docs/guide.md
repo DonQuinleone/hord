@@ -66,13 +66,18 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 | Action | macOS | Linux |
 | --- | --- | --- |
 | New terminal | Cmd+T | Ctrl+Shift+T |
+| New AI terminal | Cmd+Shift+T | Ctrl+Alt+Shift+T |
 | Connect to a host | Cmd+O | Ctrl+Shift+O |
 | New project | Cmd+N | Ctrl+Shift+N |
 | Rename terminal | Cmd+R | Ctrl+Shift+R |
 | Close terminal | Cmd+W | Ctrl+Shift+W |
 | Next or previous terminal | Cmd+], Cmd+[ | Ctrl+Shift+Right, Ctrl+Shift+Left |
 | Next or previous project | Cmd+Shift+], Cmd+Shift+[ | Ctrl+Alt+Shift+Right, Ctrl+Alt+Shift+Left |
-| Terminal 1 to 9 | Cmd+1 to Cmd+9 | Alt+1 to Alt+9 |
+| Terminal 1 to 9 in this project | Cmd+1 to Cmd+9 | Alt+1 to Alt+9 |
+| Project 1 to 9 | Cmd+Option+1 to Cmd+Option+9 | Ctrl+Alt+1 to Ctrl+Alt+9 |
+| Move terminal up or down | Cmd+Option+Up, Cmd+Option+Down | Alt+Shift+Up, Alt+Shift+Down |
+| Move project up or down | Cmd+Option+Shift+Up, Cmd+Option+Shift+Down | Alt+Shift+Page Up, Alt+Shift+Page Down |
+| Collapse or expand project | Cmd+Option+B | Alt+Shift+B |
 | Show or hide the project list | Cmd+B | Ctrl+Shift+B |
 | Compact project list | Cmd+Shift+B | Ctrl+Alt+Shift+B |
 | Wider or narrower project list | Cmd+Option+Right, Cmd+Option+Left | Alt+Shift+Right, Alt+Shift+Left |
@@ -80,7 +85,15 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 | Bigger, smaller or normal text | Cmd+=, Cmd+-, Cmd+0 | Ctrl+=, Ctrl+-, Ctrl+0 |
 | Scroll a page | Shift+Page Up, Shift+Page Down | Shift+Page Up, Shift+Page Down |
 
-A project has a name, a colour and a folder that its new terminals start in. Change them from the Projects menu, or right-click a project or terminal in the list. A right click acts on that row and leaves the open terminal where it is.
+Each project remembers the terminal you had open in it, and goes back to it when you return, even after a restart.
+
+A project has a name, a colour and a folder for new terminals. New terminals in the project start in that folder, and terminals already open stay where they are. Change these from the Projects menu, or right-click a project or terminal in the list. A right click acts on that row and leaves the open terminal where it is.
+
+Drag a project or terminal to move it. A line shows where it will go, and a terminal can go into another project. The Window and Projects menus do the same from the keyboard, and Move terminal to project lists the projects by name.
+
+![Dragging a terminal into the project above, with a line where it will go](images/arrange-dark.png)
+
+Click the arrow beside a project to collapse it. A collapsed project still says when one of its terminals is waiting or done.
 
 Drag the edge of the list to resize it, and double-click the edge to go back to the usual width. Make it narrow enough and it turns compact: a coloured block with the first letter of each project, and an icon and number for each terminal. A dot in place of the number means something happened there.
 
@@ -92,7 +105,7 @@ The tmux set uses Ctrl+B as its prefix: c, n, p, w, s, &, comma and the numbers 
 
 ## AI tools
 
-Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu and in Cmd+K when they are installed. Add any other under AI tools in the settings.
+Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu and in Cmd+K when they are installed. Add any other under AI Tools in the settings, and choose there which one New AI terminal opens.
 
 ![An AI tool waiting for an answer](images/tool-dark.png)
 

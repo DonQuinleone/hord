@@ -20,7 +20,15 @@ Rectangle {
         acceptedButtons: Qt.RightButton
         onTapped: at => list.menuWanted("list", -1, at.scenePosition)
     }
+    // The row being dragged, and the one it would go before.
+    property int carried: -1
+    property int landing: -1
+    Connections {
+        target: list.workspace
+        function onModelReset() { list.carried = list.landing = -1; }
+    }
     ListView {
+        id: view
         anchors.fill: parent
         anchors.topMargin: list.unit * 0.6
         model: list.workspace
@@ -40,6 +48,7 @@ Rectangle {
             required property int count
             required property int number
             required property bool current
+            required property bool collapsed
             readonly property bool project: kind === "project"
             readonly property color tint: list.settings.projectColours[colour]
             readonly property color ink: current ? list.settings.colours.onProject : list.settings.colours.text
@@ -47,8 +56,9 @@ Rectangle {
             width: ListView.view.width
             height: list.unit * 2
             color: current ? tint : "transparent"
+            border { width: list.carried === index ? 2 : 0; color: list.settings.colours.text }
             Accessible.role: Accessible.ListItem
-            Accessible.name: project ? qsTr("Project %1").arg(name) : state ? name + ", " + state : name
+            Accessible.name: [project ? qsTr("Project %1").arg(name) : name, state, collapsed ? qsTr("collapsed") : ""].filter(Boolean).join(", ")
             Accessible.selected: current
             Accessible.onPressAction: list.workspace.selectRow(index)
 
@@ -96,10 +106,24 @@ Rectangle {
             Text {
                 id: status
                 visible: !(list.compact && row.project)
-                anchors { right: parent.right; rightMargin: list.unit * 0.7; verticalCenter: parent.verticalCenter }
-                text: row.project ? row.count : list.compact ? (row.state ? "●" : row.number < 10 ? row.number : "") : row.state
+                anchors { right: parent.right; rightMargin: list.unit * (row.project ? 2 : 0.7); verticalCenter: parent.verticalCenter }
+                text: row.project ? row.state || row.count : list.compact ? (row.state ? "●" : row.number < 10 ? row.number : "") : row.state
                 color: row.project && !row.current ? list.settings.colours.soft : row.ink
                 font.pixelSize: list.unit * (row.project || list.compact ? 1 : 0.85)
+            }
+            Icon {
+                id: arrow
+                visible: row.project && !list.compact && row.count > 0
+                anchors { right: parent.right; rightMargin: list.unit * 0.6; verticalCenter: parent.verticalCenter }
+                width: list.unit
+                height: width
+                name: row.collapsed ? "collapsed" : "expanded"
+                colour: row.ink
+                TapHandler {
+                    margin: list.unit * 0.5
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: Qt.callLater(list.workspace.toggleProject, row.index)
+                }
             }
             HoverHandler { id: pointer }
             ToolTip {
@@ -120,6 +144,27 @@ Rectangle {
                     radius: list.unit * 0.3
                 }
             }
+            DragHandler {
+                target: null
+                grabPermissions: PointerHandler.CanTakeOverFromAnything
+                onActiveChanged: {
+                    if (active) {
+                        list.carried = row.index;
+                    } else if (list.carried >= 0) {
+                        // Moving a row replaces all of them, this one included.
+                        Qt.callLater(list.workspace.dragRow, list.carried, landingRow());
+                        list.carried = list.landing = -1;
+                    }
+                }
+                onCentroidChanged: {
+                    if (active)
+                        list.landing = list.workspace.dropRow(list.carried, landingRow());
+                }
+                function landingRow() {
+                    const y = view.contentItem.mapFromItem(null, centroid.scenePosition).y;
+                    return Math.max(0, Math.min(view.count, Math.round(y / row.height)));
+                }
+            }
             TapHandler {
                 onTapped: {
                     list.workspace.selectRow(row.index);
@@ -131,6 +176,15 @@ Rectangle {
                 gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: at => list.menuWanted(row.kind, row.index, at.scenePosition)
             }
+        }
+        Rectangle {
+            parent: view.contentItem
+            visible: list.landing >= 0
+            y: list.landing * list.unit * 2 - height / 2
+            z: 1
+            width: view.width
+            height: Math.max(4, list.unit * 0.25)
+            color: list.settings.colours.text
         }
     }
     Rectangle {

@@ -142,6 +142,21 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        tr("AI Tools"),
        "sparkles",
        {
+           {.id = "tool",
+            .title = tr("Preferred tool"),
+            .kind = Choice,
+            .get =
+                [=] {
+                  const auto names = workspace->toolNames();
+                  return names.contains(settings->tool()) ? settings->tool() : names.value(0);
+                },
+            .set = [=](const QVariant& value) { settings->setTool(value.toString()); },
+            .options =
+                [=] {
+                  QList<Option> result;
+                  for (const auto& name : workspace->toolNames()) result.append({name, name});
+                  return result;
+                }},
            {.id = "found-tools",
             .title = tr("Found on this computer"),
             .kind = List,

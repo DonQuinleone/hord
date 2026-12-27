@@ -16,6 +16,18 @@ MenuBar {
         context.open();
     }
 
+    function chooseFolder(row) {
+        folders.row = row;
+        const chosen = workspace.projectFolder(row);
+        folders.folder = chosen ? "file://" + chosen.split("/").map(encodeURIComponent).join("/") : StandardPaths.writableLocation(StandardPaths.HomeLocation);
+        folders.open();
+    }
+    readonly property FolderDialog folders: FolderDialog {
+        property int row
+        acceptLabel: qsTr("Choose")
+        onAccepted: bar.workspace.setProjectFolder(decodeURIComponent(folder.toString().replace("file://", "")), row)
+    }
+
     readonly property Component menu: Component { Menu {} }
     readonly property Component separator: Component { MenuSeparator {} }
     readonly property Component item: Component {
@@ -35,7 +47,7 @@ MenuBar {
         Menu {
             id: list
             property int row
-            title: qsTr("New AI terminal")
+            title: qsTr("AI tools")
             enabled: bar.workspace.toolNames.length > 0
             readonly property Component tool: Component {
                 MenuItem {

@@ -4,6 +4,7 @@
 
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QRegularExpression>
 
 static const QString kTick = QStringLiteral("✓");
 
@@ -118,6 +119,13 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     add({{}, tr("End when Hord closes"), {}, tick(!settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(false); }});
     return;
   }
+  if (choice_ == "move-terminal") {
+    const auto& projects = workspace_->projects();
+    for (size_t p = 0; p < projects.size(); ++p) {
+      add({{}, projects[p].name, {}, tick(workspace_->projectAt(row_) == int(p)), projects[p].colour, [=, this] { workspace_->moveTerminalTo(int(p), row_); }});
+    }
+    return;
+  }
   if (choice_ == "project-colour") {
     const auto names = Workspace::colourNames();
     for (int i = 0; i < names.size(); ++i) {
@@ -142,9 +150,10 @@ void Switcher::gather(const std::function<void(Item)>& add) {
   for (const auto& tool : workspace_->tools()) {
     add({section, tool.name, tool.icon, {}, -1, [=, this] { workspace_->openTool(tool); }});
   }
+  static const QRegularExpression numbered("^(terminal|project)-\\d$");
   for (const auto& entry : Keymap::actions()) {
     const QString id = entry.id;
-    if (id == "search" || id == "new-shell" || id == "terminal-mode" || id == "extend" || id == "send-prefix" || id.startsWith("terminal-")) continue;
+    if (id == "search" || id == "new-shell" || id == "terminal-mode" || id == "extend" || id == "send-prefix" || numbered.match(id).hasMatch()) continue;
     add({tr("Actions"), tr(entry.label), {}, settings_->keymap().shortcut(id), -1, [=, this] { emit action(id); }});
   }
 }

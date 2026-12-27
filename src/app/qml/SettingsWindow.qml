@@ -241,7 +241,7 @@ Window {
             unit: window.unit
             title: item.title
             value: window.read(item.id)
-            options: window.preferences.options(item.id)
+            options: (window.revision, window.preferences.options(item.id))
             onPicked: value => window.preferences.set(item.id, value)
         }
     }

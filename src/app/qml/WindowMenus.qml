@@ -116,7 +116,7 @@ MenuBar {
         Sheet {
             id: list
             property int row
-            title: qsTr("New AI terminal")
+            title: qsTr("AI tools")
             enabled: bar.workspace.toolNames.length > 0
             readonly property Component tool: Component {
                 Entry {
