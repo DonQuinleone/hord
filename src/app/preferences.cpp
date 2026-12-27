@@ -237,7 +237,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .options =
                 [=] {
                   QList<Option> result;
-                  for (const auto& name : workspace->toolNames()) result.append({name, name});
+                  for (const auto& tool : workspace->tools()) result.append({tool.name, tool.name, tool.icon});
                   return result;
                 }},
            {.id = "found-tools",
@@ -246,7 +246,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .rows =
                 [=] {
                   QList<Row> result;
-                  for (const auto& name : workspace->foundTools()) result.append({name, {}});
+                  for (const auto& tool : workspace->foundTools()) result.append({tool.name, tool.command, tool.icon});
                   return result;
                 }},
            {.id = "own-tools",
@@ -255,7 +255,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .rows =
                 [=] {
                   QList<Row> result;
-                  for (const auto& tool : settings->ownTools()) result.append({tool.toMap()["name"].toString(), tool.toMap()["command"].toString()});
+                  for (const auto& tool : workspace->ownTools()) result.append({tool.name, tool.command, tool.icon});
                   return result;
                 },
             .fields = {{tr("Name")}, {tr("Command")}},
@@ -300,7 +300,7 @@ void Preferences::set(const QString& id, const QVariant& value) {
 QVariantList Preferences::options(const QString& id) const {
   QVariantList result;
   if (const auto* item = find(id); item && item->options) {
-    for (const auto& option : item->options()) result.append(QVariant(QVariantList{option.value, option.label}));
+    for (const auto& option : item->options()) result.append(QVariant(QVariantList{option.value, option.label, option.icon}));
   }
   return result;
 }
@@ -308,7 +308,7 @@ QVariantList Preferences::options(const QString& id) const {
 QVariantList Preferences::rows(const QString& id) const {
   QVariantList result;
   if (const auto* item = find(id); item && item->rows) {
-    for (const auto& row : item->rows()) result.append(QVariantMap{{"name", row.name}, {"detail", row.detail}});
+    for (const auto& row : item->rows()) result.append(QVariantMap{{"name", row.name}, {"detail", row.detail}, {"icon", row.icon}});
   }
   return result;
 }

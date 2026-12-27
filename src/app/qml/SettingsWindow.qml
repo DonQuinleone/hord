@@ -294,7 +294,16 @@ Window {
                     required property int index
                     width: parent.width
                     height: Math.max(window.unit * 2.4, detail.height + window.unit * 0.4)
-                    Label { width: Math.min(implicitWidth, detail.x - window.unit); text: row.modelData.name }
+                    Icon {
+                        id: symbol
+                        visible: name
+                        y: (window.unit * 2 - height) / 2
+                        width: window.unit * 1.3
+                        height: width
+                        name: row.modelData.icon
+                        colour: window.settings.colours.text
+                    }
+                    Label { x: symbol.visible ? window.unit * 2 : 0; width: Math.min(implicitWidth, detail.x - x - window.unit); text: row.modelData.name }
                     Label {
                         id: detail
                         anchors { right: remove.visible ? remove.left : parent.right; rightMargin: remove.visible ? window.unit : 0 }

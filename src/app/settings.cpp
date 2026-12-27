@@ -49,7 +49,7 @@ QStringList Settings::credits() {
   GhosttyString engine{};
   ghostty_build_info(GHOSTTY_BUILD_INFO_VERSION_STRING, &engine);
   return {tr("MIT licence"), "Qt " + QString(qVersion()), "libghostty-vt " + QString::fromUtf8(reinterpret_cast<const char*>(engine.ptr), engine.len),
-          tr("Themes from iTerm2 Color Schemes")};
+          tr("Themes from iTerm2 Color Schemes"), tr("Logos from LobeHub Icons, trademarks of their owners")};
 }
 
 QString Settings::guide() {

@@ -29,7 +29,6 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(int projectColour READ projectColour NOTIFY currentChanged)
   Q_PROPERTY(int projectCount READ projectCount NOTIFY currentChanged)
   Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
-  Q_PROPERTY(QStringList foundTools READ foundTools NOTIFY toolsChanged)
 
  public:
   enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole, CollapsedRole };
@@ -54,9 +53,11 @@ class Workspace : public QAbstractListModel {
   const std::vector<Project>& projects() const { return projects_; }
   HostList& hosts() { return hosts_; }
   // The user's own tools, then the ones found on this computer.
-  QList<Tool> tools() const;
+  // The tools in the settings, then the ones found on this computer.
+  QList<Tool> tools() const { return ownTools() + found_; }
+  QList<Tool> ownTools() const;
   QStringList toolNames() const;
-  QStringList foundTools() const;
+  const QList<Tool>& foundTools() const { return found_; }
   const QStringList& hostStatus() const { return hosts_.status(); }
   // The groups and hosts that could be asked to mark commands, each as the
   // settings name it, a name to show and what it is.

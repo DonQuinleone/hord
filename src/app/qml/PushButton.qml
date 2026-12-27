@@ -8,17 +8,31 @@ Button {
     required property real unit
     // Filled in for the chosen one of several.
     property bool chosen
+    // An icon to show before the text.
+    property string symbol
+    readonly property color ink: !enabled ? settings.colours.soft : chosen ? settings.colours.ground : settings.colours.text
 
     padding: unit * 0.45
     leftPadding: unit * 0.9
     rightPadding: leftPadding
     Keys.onReturnPressed: click()
     Keys.onEnterPressed: click()
-    contentItem: Text {
-        text: button.text
-        textFormat: Text.PlainText
-        color: !button.enabled ? button.settings.colours.soft : button.chosen ? button.settings.colours.ground : button.settings.colours.text
-        font { pixelSize: button.unit; weight: button.chosen ? Font.DemiBold : Font.Normal }
+    contentItem: Row {
+        spacing: button.unit * 0.5
+        Icon {
+            visible: button.symbol
+            anchors.verticalCenter: parent.verticalCenter
+            width: button.unit * 1.2
+            height: width
+            name: button.symbol
+            colour: button.ink
+        }
+        Text {
+            text: button.text
+            textFormat: Text.PlainText
+            color: button.ink
+            font { pixelSize: button.unit; weight: button.chosen ? Font.DemiBold : Font.Normal }
+        }
     }
     background: Rectangle {
         radius: button.unit * 0.3

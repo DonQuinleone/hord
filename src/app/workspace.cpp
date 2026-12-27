@@ -18,8 +18,29 @@ constexpr int kSaveAfter = 200;
 constexpr int kColours = 8;
 
 const QList<Tool> kKnownTools = {
-    {"Claude Code", "claude", "claude"}, {"Codex", "codex", "codex"},   {"OpenCode", "opencode", "opencode"},
-    {"Gemini CLI", "gemini", "gemini"},  {"Copilot CLI", "tool", "copilot"}, {"Aider", "tool", "aider"},
+    {"Claude Code", "claude", "claude"},
+    {"Codex", "codex", "codex"},
+    {"OpenCode", "opencode", "opencode"},
+    {"Gemini CLI", "gemini", "gemini"},
+    {"GitHub Copilot", "copilot", "copilot"},
+    {"Cursor", "cursor", "cursor-agent"},
+    {"Amp", "amp", "amp"},
+    {"Grok", "grok", "grok"},
+    {"Junie", "junie", "junie"},
+    {"Kiro", "kiro", "kiro-cli"},
+    {"Mistral Vibe", "mistral", "vibe"},
+    {"Qwen Code", "qwen", "qwen"},
+    {"Kimi", "kimi", "kimi"},
+    {"Kilo Code", "kilocode", "kilocode"},
+    {"Cline", "cline", "cline"},
+    {"Goose", "goose", "goose session"},
+    {"OpenHands", "openhands", "openhands"},
+    {"Pi", "pi", "pi"},
+    {"CodeBuddy", "codebuddy", "codebuddy"},
+    {"Aider", "tool", "aider"},
+    {"Crush", "tool", "crush"},
+    {"Droid", "tool", "droid"},
+    {"Auggie", "tool", "auggie"},
 };
 
 QString fullPath(const QString& path) { return path.startsWith("~") ? QDir::homePath() + path.mid(1) : path; }
@@ -50,26 +71,26 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   connect(&hosts_, &HostList::statusChanged, this, &Workspace::hostsChanged);
 }
 
-QList<Tool> Workspace::tools() const {
+QList<Tool> Workspace::ownTools() const {
   QList<Tool> result;
   for (const auto& value : settings_->tools()) {
     const auto entry = value.toObject();
-    if (const auto command = entry["command"].toString(); !command.isEmpty()) {
-      result.append({entry["name"].toString(command), entry["icon"].toString("tool"), command});
+    const auto command = entry["command"].toString();
+    if (command.isEmpty()) continue;
+    auto icon = entry["icon"].toString("tool");
+    // Another way to start a tool that Hord knows gets the same logo.
+    const auto program = command.section(' ', 0, 0).section('/', -1);
+    for (const auto& known : kKnownTools) {
+      if (icon == "tool" && known.command.section(' ', 0, 0) == program) icon = known.icon;
     }
+    result.append({entry["name"].toString(command), icon, command});
   }
-  return result + found_;
+  return result;
 }
 
 QStringList Workspace::toolNames() const {
   QStringList names;
   for (const auto& tool : tools()) names.append(tool.name);
-  return names;
-}
-
-QStringList Workspace::foundTools() const {
-  QStringList names;
-  for (const auto& tool : found_) names.append(tool.name);
   return names;
 }
 
@@ -590,7 +611,11 @@ void Workspace::refreshHosts() { hosts_.refresh(settings_->hostSources()); }
 void Workspace::findTools() {
   const auto shell = userShell();
   QStringList checks;
-  for (const auto& tool : kKnownTools) checks.append("command -v " + tool.command + " >/dev/null 2>&1 && echo hord-tool:" + tool.command);
+  for (const auto& tool : kKnownTools) {
+    // Another program called goose looks after databases.
+    const auto check = tool.icon == "goose" ? "goose session --help 2>&1 | grep -qi session" : "command -v " + tool.command + " >/dev/null 2>&1";
+    checks.append(check + " && echo 'hord-tool:" + tool.command + "'");
+  }
   auto* process = new QProcess(this);
   process->setStandardInputFile(QProcess::nullDevice());
   // An interactive shell would take over the terminal that Hord was started from.

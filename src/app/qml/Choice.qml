@@ -8,7 +8,7 @@ Flow {
     required property real unit
     required property string title
     required property string value
-    // [value, label] pairs
+    // [value, label, icon] for each
     required property var options
     signal picked(string value)
 
@@ -30,6 +30,7 @@ Flow {
             settings: group.settings
             unit: group.unit
             text: modelData[1]
+            symbol: modelData[2] ?? ""
             chosen: group.value === modelData[0]
             activeFocusOnTab: chosen || activeFocus
             onClicked: group.picked(modelData[0])
