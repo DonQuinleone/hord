@@ -175,9 +175,9 @@ QString Settings::font() const {
   return system;
 }
 
-qreal Settings::fontSize() const { return std::clamp(value("fontSize", kFontSize).toDouble(), 6.0, 200.0); }
+qreal Settings::fontSize() const { return std::clamp(value("fontSize", kFontSize).toDouble(), kSmallestText, kLargestText); }
 
-void Settings::setFontSize(qreal size) { set("fontSize", std::clamp(size, 6.0, 200.0)); }
+void Settings::setFontSize(qreal size) { set("fontSize", std::clamp(size, kSmallestText, kLargestText)); }
 
 void Settings::resetFontSize() { setFontSize(value("normalFontSize", kFontSize).toDouble()); }
 

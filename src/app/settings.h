@@ -51,6 +51,7 @@ class Settings : public QObject {
   QString font() const;
   void setFont(const QString& family) { set("font", family); }
   static QStringList fonts();
+  static constexpr qreal kSmallestText = 6, kLargestText = 200;
   qreal fontSize() const;
   void setFontSize(qreal size);
   QString theme() const { return value("theme", "system").toString(); }

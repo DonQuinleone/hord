@@ -6,6 +6,7 @@ Window {
     required property Settings settings
     required property Workspace workspace
     required property Switcher switcher
+    required property Preferences preferences
     required property string guide
     // Labels follow the terminal's text size, a little smaller.
     readonly property real unit: Math.max(13, settings.fontSize * 0.8)
@@ -20,6 +21,8 @@ Window {
 
     // A menu can be used while another window or a text field has the focus.
     function choose(id, row) {
+        if (preferences.takes(id))
+            return;
         const other = others.find(w => w.item?.active)?.item;
         if (other && id === "close-terminal")
             return other.close();
@@ -70,8 +73,8 @@ Window {
         case "smaller": settings.fontSize -= 2; return;
         case "normal-size": return settings.resetFontSize();
         case "refresh-hosts": return workspace.refreshHosts();
-        case "settings": return settingsWindow.open(window.section);
-        case "shortcuts": return settingsWindow.open(2);
+        case "settings": return openSettings("");
+        case "shortcuts": return openSettings("keyboard");
         case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
         case "guide": return guideWindow.open();
         case "about": return aboutWindow.open();
@@ -123,17 +126,21 @@ Window {
         }
     }
     readonly property list<Other> others: [settingsWindow, guideWindow, aboutWindow]
-    property int section
+    // The page to come back to.
+    property string page
+    function openSettings(at) {
+        if (!preferences.show(at))
+            settingsWindow.open(at || page);
+    }
     Other {
         id: settingsWindow
         sourceComponent: SettingsWindow {
             objectName: "settings"
             settings: window.settings
-            workspace: window.workspace
+            preferences: window.preferences
             switcher: window.switcher
             unit: window.unit
-            onSectionChanged: if (section !== 2) window.section = section
-            onFileWanted: window.run("settings-file")
+            onPageChanged: window.page = page
         }
     }
     Other {

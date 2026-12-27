@@ -25,6 +25,11 @@ qt_standard_project_setup(REQUIRES 6.8)
 
 qt_add_library(hord-app STATIC)
 if(APPLE)
+  enable_language(OBJCXX)
+  set(CMAKE_OBJCXX_STANDARD 20)
+  target_sources(hord-app PRIVATE src/app/macsettings.mm)
+  set_source_files_properties(src/app/macsettings.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
+  target_link_libraries(hord-app PRIVATE "-framework AppKit")
   set(menus src/app/qml/MacMenus.qml)
 else()
   set(menus src/app/qml/WindowMenus.qml)
@@ -37,6 +42,7 @@ qt_add_qml_module(hord-app
     src/app/hosts.cpp src/app/hosts.h
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
+    src/app/preferences.cpp src/app/preferences.h
     src/app/session.cpp src/app/session.h
     src/app/settings.cpp src/app/settings.h
     src/app/shell.cpp src/app/shell.h

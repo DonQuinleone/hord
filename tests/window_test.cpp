@@ -11,6 +11,7 @@
 
 #include "app/hosts.h"
 #include "app/keymap.h"
+#include "app/preferences.h"
 #include "app/settings.h"
 #include "app/switcher.h"
 #include "app/terminalview.h"
@@ -430,31 +431,32 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       for (const QChar c : text) QTest::keyClick(window, c.toLatin1());
     };
 
-    // Appearance: past the size buttons and the font to the theme.
-    press(Qt::Key_Tab);
-    press(Qt::Key_Return);
-    QCOMPARE(app.settings.fontSize(), 26);
-    QFile saved(app.settings.path());
-    QTRY_VERIFY(saved.exists());
-    QVERIFY(saved.open(QIODevice::ReadOnly));
-    QVERIFY(!saved.readAll().contains("keys"));
-    for (int i = 0; i < 3; ++i) press(Qt::Key_Tab);
-    press(Qt::Key_Right);
-    QCOMPARE(app.settings.theme(), "light");
-
-    // Keyboard, then Terminals.
-    QMetaObject::invokeMethod(window, "open", QVariant(1));
-    press(Qt::Key_Tab);
-    press(Qt::Key_Right);
-    QCOMPARE(app.settings.keymapName(), "vim");
-    QMetaObject::invokeMethod(window, "open", QVariant(3));
+    // General, then Appearance.
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QVERIFY(app.settings.keepRunning());
     app.settings.setKeepRunning(false);
+    const auto open = [&](const char* page) { QMetaObject::invokeMethod(window, "open", QVariant(page)); };
+    open("general");
+    press(Qt::Key_Right);
+    press(Qt::Key_Tab);
+    press(Qt::Key_Left);
+    QCOMPARE(app.settings.theme(), "system");
+    for (int i = 0; i < 5; ++i) press(Qt::Key_Tab);
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.fontSize(), 29);
+    QFile saved(app.settings.path());
+    QTRY_VERIFY(saved.exists());
+    QVERIFY(saved.open(QIODevice::ReadOnly));
+    QVERIFY(!saved.readAll().contains("keys"));
+
+    open("terminal");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Space);
+    QVERIFY(!app.settings.markCommands());
 
     // Hosts: the inventory set up for the test is read, and another can be added.
-    QMetaObject::invokeMethod(window, "open", QVariant(4));
+    open("hosts");
     QTRY_COMPARE(app.workspace.inventoryStatus(), QStringList("2 hosts"));
     press(Qt::Key_Tab);
     press(Qt::Key_Tab);
@@ -766,10 +768,10 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.settings.setTheme(theme);
       app.settings.setFontSize(size);
       auto* settings = open("settings", "settings");
-      for (int section = 0; section < 6; ++section) {
-        QMetaObject::invokeMethod(settings, "open", QVariant(section));
+      for (const auto& page : settings->property("preferences").value<Preferences*>()->all()) {
+        QMetaObject::invokeMethod(settings, "open", QVariant(page.id));
         QTest::qWait(50);
-        settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(section).arg(theme));
+        settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(page.id, theme));
       }
       settings->close();
       auto* guide = open("guide", "guide");

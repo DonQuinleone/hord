@@ -1,42 +1,47 @@
 import QtQuick
 import Hord
 
+// Draws the pages of Preferences where the system has no settings window of its
+// own kind.
 Window {
     id: window
     required property Settings settings
-    required property Workspace workspace
+    required property Preferences preferences
     required property Switcher switcher
     required property real unit
-    signal fileWanted()
 
-    property int section: 0
-    readonly property var sections: [qsTr("Appearance"), qsTr("Keyboard"), qsTr("Shortcuts"), qsTr("Terminals"), qsTr("Hosts"), qsTr("AI tools")]
-    readonly property var pages: [appearance, keyboard, shortcuts, terminals, hosts, tools]
+    property string page: preferences.pages[0].id
+    readonly property var shown: preferences.pages.find(entry => entry.id === page) ?? preferences.pages[0]
+    // Goes up with every change, so that what is on screen is read again.
+    property int revision
 
-    title: qsTr("Settings")
-    width: Math.min(unit * 58, Screen.desktopAvailableWidth * 0.9)
+    title: shown.title
+    width: Math.min(unit * 52, Screen.desktopAvailableWidth * 0.9)
     height: Math.min(unit * 38, Screen.desktopAvailableHeight * 0.9)
     color: settings.colours.ground
     transientParent: null
 
+    Connections {
+        target: window.preferences
+        function onChanged() { ++window.revision; }
+    }
     function open(at) {
-        section = at;
+        if (at)
+            page = at;
         show();
         raise();
         requestActivate();
-        if (at === 2)
-            page.item.focusFirst();
+        if (at === "keyboard")
+            form.shortcuts?.focusFirst();
         else
-            list.forceActiveFocus();
+            tabs.itemAt(preferences.pages.findIndex(entry => entry.id === page)).forceActiveFocus();
     }
     onActiveFocusItemChanged: {
         const item = activeFocusItem;
-        if (!item || section === 2)
-            return;
-        for (let up = item.parent; up; up = up.parent) {
-            if (up !== page)
+        for (let up = item?.parent; up; up = up.parent) {
+            if (up !== form)
                 continue;
-            const y = item.mapToItem(page, 0, 0).y;
+            const y = item.mapToItem(form, 0, 0).y;
             if (y < view.contentY)
                 view.contentY = Math.max(0, y - unit * 2);
             else if (y + item.height > view.contentY + view.height)
@@ -45,37 +50,6 @@ Window {
         }
     }
 
-    component Heading: Text {
-        color: window.settings.colours.text
-        font { pixelSize: window.unit; weight: Font.DemiBold }
-        Accessible.role: Accessible.Heading
-        Accessible.name: text
-    }
-    component Row2: Column {
-        required property string title
-        spacing: window.unit * 0.7
-        width: parent.width
-        Heading { text: parent.title }
-    }
-    component Pick: Choice {
-        settings: window.settings
-        unit: window.unit
-        width: parent.width
-    }
-    component Press: PushButton {
-        settings: window.settings
-        unit: window.unit
-    }
-    // Opens a list to choose from.
-    component Opener: Press {
-        required property string choice
-        Accessible.name: parent.title + ", " + text
-        onClicked: { picker.opener = this; picker.search(choice, []); }
-    }
-    component Entry: Field {
-        settings: window.settings
-        unit: window.unit
-    }
     component Label: Text {
         height: window.unit * 2
         verticalAlignment: Text.AlignVCenter
@@ -84,142 +58,276 @@ Window {
         color: window.settings.colours.text
         font.pixelSize: window.unit
     }
+    component Press: PushButton {
+        settings: window.settings
+        unit: window.unit
+    }
 
     Rectangle {
-        id: side
-        width: Math.min(window.unit * 12, window.width * 0.35)
-        height: parent.height
+        id: bar
+        width: parent.width
+        height: row.height + window.unit
         color: window.settings.colours.panel
-        ListView {
-            id: list
-            anchors { fill: parent; topMargin: window.unit * 0.8 }
-            model: window.sections
-            currentIndex: window.section
-            interactive: contentHeight > height
-            activeFocusOnTab: true
-            keyNavigationEnabled: false
-            Accessible.role: Accessible.List
-            Accessible.name: window.title
-            Keys.onDownPressed: window.section = Math.min(window.sections.length - 1, window.section + 1)
-            Keys.onUpPressed: window.section = Math.max(0, window.section - 1)
-            delegate: Rectangle {
-                id: entry
-                required property string modelData
-                required property int index
-                readonly property bool current: index === window.section
-                width: ListView.view.width
-                height: window.unit * 2.2
-                color: current ? window.settings.colours.text : "transparent"
-                Accessible.role: Accessible.ListItem
-                Accessible.name: modelData
-                Accessible.selected: current
-                Rectangle {
-                    visible: entry.current && list.activeFocus
-                    anchors { fill: parent; margins: 3 }
-                    color: "transparent"
-                    border { width: Math.max(2, window.unit * 0.12); color: window.settings.colours.ground }
+        Flow {
+            id: row
+            // Centred while everything fits on one line.
+            readonly property real wanted: Array.from({ length: tabs.count }, (_, i) => tabs.itemAt(i)?.width ?? 0).reduce((sum, width) => sum + width + spacing, -spacing)
+            x: Math.max(window.unit * 0.5, (parent.width - wanted) / 2)
+            y: window.unit * 0.5
+            width: parent.width - x * 2 + 1
+            spacing: window.unit * 0.3
+            Accessible.role: Accessible.PageTabList
+            Accessible.name: qsTr("Settings")
+            Repeater {
+                id: tabs
+                model: window.preferences.pages
+                delegate: Rectangle {
+                    id: tab
+                    required property var modelData
+                    required property int index
+                    readonly property bool current: modelData.id === window.page
+                    readonly property color ink: current ? window.settings.colours.ground : window.settings.colours.text
+                    function step(by) {
+                        const next = (index + by + tabs.count) % tabs.count;
+                        window.page = window.preferences.pages[next].id;
+                        tabs.itemAt(next).forceActiveFocus();
+                    }
+                    width: Math.max(name.width, window.unit * 2) + window.unit * 1.2
+                    height: window.unit * 3.6
+                    radius: window.unit * 0.4
+                    color: current ? window.settings.colours.text : "transparent"
+                    activeFocusOnTab: current || activeFocus
+                    Keys.onRightPressed: step(1)
+                    Keys.onLeftPressed: step(-1)
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: modelData.title
+                    Accessible.selected: current
+                    Rectangle {
+                        visible: tab.activeFocus
+                        anchors { fill: parent; margins: 3 }
+                        radius: parent.radius - 3
+                        color: "transparent"
+                        border { width: Math.max(2, window.unit * 0.12); color: tab.ink }
+                    }
+                    Icon {
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: window.unit * 0.55
+                        width: window.unit * 1.3
+                        height: width
+                        name: tab.modelData.id
+                        colour: tab.ink
+                    }
+                    Text {
+                        id: name
+                        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: window.unit * 0.4 }
+                        text: tab.modelData.title
+                        color: tab.ink
+                        font { pixelSize: window.unit * 0.9; weight: tab.current ? Font.DemiBold : Font.Normal }
+                    }
+                    TapHandler { onTapped: { window.page = tab.modelData.id; tab.forceActiveFocus(); } }
                 }
-                Text {
-                    x: window.unit
-                    anchors.verticalCenter: parent.verticalCenter
-                    text: entry.modelData
-                    color: entry.current ? window.settings.colours.ground : window.settings.colours.text
-                    font { pixelSize: window.unit; weight: entry.current ? Font.DemiBold : Font.Normal }
-                }
-                TapHandler { onTapped: { window.section = entry.index; list.forceActiveFocus(); } }
             }
         }
     }
     Flickable {
         id: view
-        anchors { left: side.right; right: parent.right; top: parent.top; bottom: parent.bottom; margins: window.unit * 1.4 }
-        contentHeight: page.height
+        anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: parent.bottom; margins: window.unit * 1.2 }
+        contentHeight: form.height
         // Leaves room for the outline around whatever has the focus.
         leftMargin: window.unit * 0.4
         topMargin: window.unit * 0.4
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        Loader {
-            id: page
-            width: view.width - window.unit * 0.8
-            height: window.section === 2 ? view.height - window.unit * 0.8 : implicitHeight + window.unit
-            sourceComponent: window.pages[window.section]
-            onLoaded: view.contentY = -view.topMargin
-        }
-    }
-    Shortcut { sequences: [StandardKey.Cancel]; enabled: !picker.visible; onActivated: window.close() }
-
-    Component {
-        id: appearance
         Column {
-            spacing: window.unit * 1.6
-            Row2 {
-                title: qsTr("Text size")
-                Row {
-                    spacing: window.unit * 0.6
-                    Press { text: "−"; Accessible.name: qsTr("Smaller"); onClicked: window.settings.fontSize -= 2 }
-                    Label { text: window.settings.fontSize; width: window.unit * 3; horizontalAlignment: Text.AlignHCenter }
-                    Press { text: "+"; Accessible.name: qsTr("Bigger"); onClicked: window.settings.fontSize += 2 }
-                }
-            }
-            Row2 {
-                title: qsTr("Font")
-                Opener { choice: "font"; text: window.settings.font }
-            }
-            Row2 {
-                title: qsTr("Theme")
-                Pick {
-                    title: qsTr("Theme")
-                    value: window.settings.theme
-                    options: [["system", qsTr("Follow the system")], ["dark", qsTr("Dark")], ["light", qsTr("Light")]]
-                    onPicked: value => window.settings.theme = value
-                }
-            }
-            Row2 {
-                title: qsTr("Dark theme")
-                Opener { choice: "dark-theme"; text: window.settings.darkTheme }
-            }
-            Row2 {
-                title: qsTr("Light theme")
-                Opener { choice: "light-theme"; text: window.settings.lightTheme }
-            }
-            Row2 {
-                title: qsTr("Project list")
-                Pick {
-                    title: qsTr("Project list")
-                    value: !window.settings.showProjects ? "hidden" : window.settings.compactProjects ? "compact" : "full"
-                    options: [["full", qsTr("Full")], ["compact", qsTr("Compact")], ["hidden", qsTr("Hidden")]]
-                    onPicked: value => {
-                        window.settings.showProjects = value !== "hidden";
-                        if (value !== "hidden")
-                            window.settings.compactProjects = value === "compact";
+            id: form
+            property Item shortcuts
+            // With large text, each label goes above its control.
+            readonly property bool narrow: width < window.unit * 34
+            readonly property real labelWidth: width * 0.34
+            width: view.width - window.unit * 0.8
+            spacing: window.unit
+            Repeater {
+                model: window.shown.items
+                onModelChanged: view.contentY = -view.topMargin
+                delegate: Item {
+                    id: entry
+                    required property var modelData
+                    required property int index
+                    readonly property bool wide: modelData.kind === Preferences.List || modelData.kind === Preferences.Shortcuts
+                    readonly property bool named: !wide && modelData.kind !== Preferences.Switch && modelData.kind !== Preferences.Button
+                    readonly property bool above: named && form.narrow
+                    // A button after a list belongs with it.
+                    readonly property bool listed: modelData.kind === Preferences.Button && window.shown.items[index - 1]?.kind === Preferences.List
+                    readonly property bool indented: !wide && !listed && !form.narrow
+                    width: form.width
+                    height: control.y + control.height
+                    Label {
+                        visible: entry.named
+                        width: entry.above ? parent.width : form.labelWidth - window.unit
+                        horizontalAlignment: entry.above ? Text.AlignLeft : Text.AlignRight
+                        font.weight: Font.DemiBold
+                        text: entry.modelData.title
+                    }
+                    Loader {
+                        id: control
+                        x: entry.indented ? form.labelWidth : 0
+                        y: entry.above ? window.unit * 2.2 : 0
+                        width: parent.width - x
+                        readonly property var item: entry.modelData
+                        sourceComponent: ({
+                                [Preferences.Switch]: toggle,
+                                [Preferences.Choice]: choice,
+                                [Preferences.Picker]: opener,
+                                [Preferences.Number]: number,
+                                [Preferences.Button]: button,
+                                [Preferences.List]: rows,
+                                [Preferences.Shortcuts]: shortcuts
+                            })[item.kind]
                     }
                 }
             }
         }
     }
+    Shortcut { sequences: [StandardKey.Cancel]; enabled: !picker.visible; onActivated: window.close() }
+
+    function read(id) { return revision, preferences.value(id); }
+
     Component {
-        id: keyboard
-        Column {
-            spacing: window.unit * 1.6
-            Row2 {
-                title: qsTr("Shortcut set")
-                Pick {
-                    title: qsTr("Shortcut set")
-                    value: window.settings.keymap
-                    options: [["standard", qsTr("Standard")], ["vim", "Vim"], ["emacs", "Emacs"], ["tmux", "tmux"]]
-                    onPicked: value => window.settings.keymap = value
+        id: toggle
+        Item {
+            id: check
+            readonly property bool on: window.read(item.id)
+            implicitHeight: Math.max(window.unit * 2, words.height)
+            activeFocusOnTab: true
+            function flip() { window.preferences.set(item.id, !on); }
+            Keys.onSpacePressed: flip()
+            Keys.onReturnPressed: flip()
+            Accessible.role: Accessible.CheckBox
+            Accessible.name: item.title
+            Accessible.checked: on
+            Accessible.onPressAction: flip()
+            Rectangle {
+                id: box
+                y: (window.unit * 2 - height) / 2
+                width: window.unit * 1.3
+                height: width
+                radius: window.unit * 0.25
+                color: check.on ? window.settings.colours.text : window.settings.colours.raised
+                border { width: 2; color: check.on ? window.settings.colours.text : window.settings.colours.line }
+                Text { visible: check.on; anchors.centerIn: parent; text: "✓"; color: window.settings.colours.ground; font { pixelSize: window.unit; weight: Font.Bold } }
+                Rectangle {
+                    visible: check.activeFocus
+                    anchors { fill: parent; margins: -window.unit * 0.3 }
+                    radius: window.unit * 0.5
+                    color: "transparent"
+                    border { width: Math.max(2, window.unit * 0.15); color: window.settings.projectColours[0] }
                 }
             }
-            Row2 {
-                title: qsTr("Option key as Alt")
-                visible: Qt.platform.os === "osx"
-                Pick {
-                    title: qsTr("Option key as Alt")
-                    value: window.settings.optionAsAlt
-                    options: [["none", qsTr("Neither")], ["left", qsTr("Left")], ["right", qsTr("Right")], ["both", qsTr("Both")]]
-                    onPicked: value => window.settings.optionAsAlt = value
+            Label {
+                id: words
+                anchors { left: box.right; leftMargin: window.unit * 0.7; right: parent.right }
+                height: Math.max(window.unit * 2, implicitHeight)
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                text: item.title
+            }
+            TapHandler { onTapped: { check.forceActiveFocus(); check.flip(); } }
+        }
+    }
+    Component {
+        id: choice
+        Choice {
+            settings: window.settings
+            unit: window.unit
+            title: item.title
+            value: window.read(item.id)
+            options: window.preferences.options(item.id)
+            onPicked: value => window.preferences.set(item.id, value)
+        }
+    }
+    Component {
+        id: opener
+        Item {
+            implicitHeight: press.height
+            Press {
+                id: press
+                text: window.read(item.id)
+                Accessible.name: item.title + ", " + text
+                onClicked: { picker.opener = this; picker.search(item.id, []); }
+            }
+        }
+    }
+    Component {
+        id: number
+        Row {
+            spacing: window.unit * 0.6
+            readonly property real value: window.read(item.id)
+            function step(by) { window.preferences.set(item.id, Math.min(item.most, Math.max(item.least, value + by * item.step))); }
+            Press { text: "−"; Accessible.name: qsTr("%1, smaller").arg(item.title); onClicked: parent.step(-1) }
+            Label { text: parent.value; width: window.unit * 3; horizontalAlignment: Text.AlignHCenter }
+            Press { text: "+"; Accessible.name: qsTr("%1, bigger").arg(item.title); onClicked: parent.step(1) }
+        }
+    }
+    Component {
+        id: button
+        Item {
+            implicitHeight: press.height
+            Press { id: press; text: item.title; onClicked: window.preferences.set(item.id, true) }
+        }
+    }
+    Component {
+        id: rows
+        Column {
+            id: list
+            readonly property var entry: item
+            spacing: window.unit * 0.6
+            Label { width: parent.width; text: list.entry.title; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
+            Repeater {
+                model: (window.revision, window.preferences.rows(list.entry.id))
+                delegate: Item {
+                    id: row
+                    required property var modelData
+                    required property int index
+                    width: parent.width
+                    height: window.unit * 2.4
+                    Label { width: Math.min(implicitWidth, detail.x - window.unit); text: row.modelData.name }
+                    Label { id: detail; anchors { right: remove.visible ? remove.left : parent.right; rightMargin: remove.visible ? window.unit : 0 } text: row.modelData.detail; color: window.settings.colours.soft }
+                    Press {
+                        id: remove
+                        visible: list.entry.fields.length > 0
+                        anchors.right: parent.right
+                        text: qsTr("Remove")
+                        Accessible.name: qsTr("Remove %1").arg(row.modelData.name)
+                        onClicked: window.preferences.remove(list.entry.id, row.index)
+                    }
                 }
+            }
+            Repeater {
+                id: fields
+                model: list.entry.fields
+                delegate: Field {
+                    required property string modelData
+                    settings: window.settings
+                    unit: window.unit
+                    width: parent.width
+                    placeholderText: modelData
+                    onAccepted: list.add()
+                }
+            }
+            function add() {
+                const entries = list.entry.fields.map((_, i) => fields.itemAt(i));
+                problem.text = window.preferences.add(list.entry.id, entries.map(field => field.text));
+                if (!problem.text)
+                    entries.forEach(field => field.clear());
+            }
+            Press { visible: fields.count > 0; text: qsTr("Add"); onClicked: list.add() }
+            Label {
+                id: problem
+                visible: text
+                width: parent.width
+                font.weight: Font.DemiBold
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
             }
         }
     }
@@ -228,121 +336,8 @@ Window {
         ShortcutList {
             settings: window.settings
             unit: window.unit
-        }
-    }
-    Component {
-        id: terminals
-        Column {
-            spacing: window.unit * 1.6
-            Row2 {
-                title: qsTr("When Hord closes")
-                Pick {
-                    title: qsTr("When Hord closes")
-                    value: window.settings.keepRunning ? "keep" : "end"
-                    options: [["end", qsTr("End terminals")], ["keep", qsTr("Keep terminals running")]]
-                    onPicked: value => window.settings.keepRunning = value === "keep"
-                }
-            }
-            Row2 {
-                title: qsTr("Settings file")
-                Press { text: qsTr("Open settings file"); onClicked: window.fileWanted() }
-            }
-        }
-    }
-    component Removable: Item {
-        id: entry
-        required property string name
-        property string detail
-        signal removed()
-        width: parent.width
-        height: window.unit * 2.4
-        Label { width: Math.min(implicitWidth, status.x - window.unit); text: entry.name }
-        Label { id: status; anchors { right: remove.left; rightMargin: window.unit } text: entry.detail; color: window.settings.colours.soft }
-        Press {
-            id: remove
-            anchors.right: parent.right
-            text: qsTr("Remove")
-            Accessible.name: qsTr("Remove %1").arg(entry.name)
-            onClicked: entry.removed()
-        }
-    }
-    component Problem: Label {
-        visible: text
-        font.weight: Font.DemiBold
-        Accessible.role: Accessible.AlertMessage
-        Accessible.name: text
-    }
-    Component {
-        id: hosts
-        Column {
-            spacing: window.unit * 1.6
-            Row2 {
-                title: qsTr("Ansible inventories")
-                Repeater {
-                    model: window.settings.inventories
-                    Removable {
-                        required property string modelData
-                        required property int index
-                        name: modelData
-                        detail: window.workspace.inventoryStatus[index] ?? ""
-                        onRemoved: window.settings.removeInventory(index)
-                    }
-                }
-                Entry {
-                    id: path
-                    width: parent.width
-                    placeholderText: qsTr("Folder or inventory file")
-                    function add() {
-                        problem.text = window.settings.addInventory(text);
-                        if (!problem.text)
-                            clear();
-                    }
-                    onAccepted: add()
-                }
-                Row {
-                    spacing: window.unit * 0.6
-                    Press { text: qsTr("Add"); onClicked: path.add() }
-                    Press { text: qsTr("Refresh hosts"); onClicked: window.workspace.refreshHosts() }
-                }
-                Problem { id: problem; width: parent.width }
-            }
-        }
-    }
-    Component {
-        id: tools
-        Column {
-            spacing: window.unit * 1.6
-            Row2 {
-                title: qsTr("Found on this computer")
-                Label { width: parent.width; height: implicitHeight; wrapMode: Text.Wrap; elide: Text.ElideNone; text: window.workspace.foundTools.join(", ") || qsTr("None") }
-            }
-            Row2 {
-                title: qsTr("Your own")
-                Repeater {
-                    model: window.settings.ownTools
-                    Removable {
-                        required property var modelData
-                        required property int index
-                        name: modelData.name || modelData.command
-                        detail: modelData.command
-                        onRemoved: window.settings.removeTool(index)
-                    }
-                }
-                Entry { id: name; width: parent.width; placeholderText: qsTr("Name") }
-                Entry { id: command; width: parent.width; placeholderText: qsTr("Command"); onAccepted: add.click() }
-                Press {
-                    id: add
-                    text: qsTr("Add")
-                    onClicked: {
-                        wrong.text = window.settings.addTool(name.text, command.text);
-                        if (wrong.text)
-                            return;
-                        name.clear();
-                        command.clear();
-                    }
-                }
-                Problem { id: wrong; width: parent.width }
-            }
+            height: Math.max(window.unit * 16, view.height - window.unit * (form.narrow ? 7 : 4))
+            Component.onCompleted: form.shortcuts = this
         }
     }
     SearchBox {

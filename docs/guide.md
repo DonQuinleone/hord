@@ -32,7 +32,7 @@ Cmd+J lists every command with the length of its output. Type to filter, and pre
 
 ### How Hord knows where output ends
 
-bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. Set `"markCommands": false` to turn this off.
+bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. "Mark commands" under Terminal in the settings turns this off.
 
 For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make a host exact as well, add what you type after `ssh` to `"markedHosts"`. Hord then sends the script along with each connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
 
@@ -100,11 +100,11 @@ Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu 
 
 Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventories you add under Hosts in the settings. Cmd+O lists them. For a server that is not listed, type it there as `user@host` or `user@host:port`. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell. Hosts whose names could be mistaken for shell syntax are left out.
 
-"Refresh hosts" in the settings reads them all again.
+"Refresh hosts", also under Hosts, reads them all again.
 
 ## Keep terminals running
 
-Terminals in the settings has a choice for when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
+General in the settings has a choice for when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
 
 ## Themes
 
@@ -116,11 +116,17 @@ Hord remembers one dark and one light theme. "Follow the system" switches betwee
 
 ## Settings
 
-Cmd+, opens the settings. Use the arrow keys to choose a section, Tab to move through it and Escape to close it.
+Cmd+, opens the settings, and Escape closes them. Changes apply at once.
 
-![The settings, showing text size, font, theme and the project list](images/settings-dark.png)
+On macOS this is a standard settings window with standard text. To reach its buttons and menus with Tab, turn on Keyboard navigation under Keyboard in System Settings.
 
-Shortcuts lists every action and its keys. Type to filter, press Return on one, then press its new keys. Remove takes a shortcut away, and Reset brings back the original.
+![The Appearance settings on macOS](images/settings-macos.png)
+
+On Linux, Hord draws the same pages at your own text size. The arrow keys choose a page and Tab moves through it.
+
+![The Appearance settings on Linux](images/settings-linux.png)
+
+Keyboard lists every action and its keys. Type to filter, press Return on one, then press its new keys. Remove takes a shortcut away, and Reset brings back the original.
 
 Everything is kept in `~/.config/hord/settings.json`, which you can also edit. Changes apply as soon as you save.
 
