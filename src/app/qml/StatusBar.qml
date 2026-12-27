@@ -205,6 +205,8 @@ Rectangle {
             id: note
             visible: text
             text: bar.message
+            onTextChanged: arrival.restart()
+            NumberAnimation on opacity { id: arrival; from: 0; to: 1; duration: bar.settings.motion }
             width: Math.min(implicitWidth, bar.parent.width - 2 * bar.margin - (detail.text ? detail.width + notes.spacing : 0))
             elide: Text.ElideRight
         }

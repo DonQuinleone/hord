@@ -18,10 +18,14 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextTable>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+#include <QAccessibilityHints>
+#endif
 
 namespace {
 
 constexpr qreal kFontSize = 14;
+constexpr int kMotion = 140;
 constexpr int kSaveAfter = 200;
 #ifdef Q_OS_MACOS
 constexpr bool kMac = true;
@@ -102,6 +106,16 @@ Settings::Settings(QObject* parent) : QObject(parent) {
   connect(watcher, &QFileSystemWatcher::directoryChanged, this, reload);
   connect(watcher, &QFileSystemWatcher::fileChanged, this, reload);
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Settings::changed);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::motionPreferenceChanged, this, &Settings::changed);
+#endif
+}
+
+int Settings::motion() const {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
+  if (QGuiApplication::styleHints()->accessibility()->motionPreference() == Qt::MotionPreference::ReducedMotion) return 0;
+#endif
+  return animations() ? kMotion : 0;
 }
 
 Settings::~Settings() {

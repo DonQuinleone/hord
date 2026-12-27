@@ -48,7 +48,7 @@ class Preferences : public QObject {
   };
   Q_ENUM(Kind)
   struct Item {
-    QString id, title;
+    QString id, title = {};
     Kind kind;
     std::function<QVariant()> get = {};
     std::function<void(const QVariant&)> set = {};
@@ -103,6 +103,8 @@ class Preferences : public QObject {
  private:
   QVariantList described() const;
   const Item* find(const QString& id) const;
+  // Puts the shortcuts themselves in the names of the settings about them.
+  void nameHolds();
 
   Settings* settings_;
   QList<Page> pages_;

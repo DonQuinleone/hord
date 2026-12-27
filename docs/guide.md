@@ -195,7 +195,7 @@ For the third choice, Hord saves what each terminal showed when you quit. That c
 
 The window opens where you left it, or always maximised or in full screen.
 
-Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. Both can be turned off under General.
+Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. General has a switch for each, such as "Hold ⌘Q to quit" and "Hold ⌘W to close a terminal", so you can keep one and turn off the other.
 
 ![Hold Cmd+W to close the terminal](images/hold-dark.png)
 
@@ -259,6 +259,16 @@ Terminal in the settings has the cursor's shape, whether it blinks, and a trail 
 
 ![A long trail behind the cursor](images/trail-macos.png)
 
+## Animations
+
+New terminals slide in, closed ones slide away, and the output you copy lights up for a moment. None of it holds up typing or a program.
+
+![A new terminal arriving](images/arriving-light.png)
+
+![The output just copied is lit up](images/copied-dark.png)
+
+Animations under Appearance turns them off. On macOS, Hord also shows none while Reduce motion is on in System Settings.
+
 ## Images
 
 Programs can show images in the terminal through kitty's graphics protocol. `kitten icat` and `chafa` both do, animations play, and images work inside tmux once its `allow-passthrough` option is on.
@@ -298,6 +308,9 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "keepRunning": true,
   "opens": "terminals",
   "window": "maximised",
+  "holdToQuit": true,
+  "holdToClose": false,
+  "animations": true,
   "markCommands": true,
   "hosts": [
     { "from": "ssh-config" },

@@ -18,10 +18,17 @@ Rectangle {
         return qsTr("Hold %1 to close %2").arg(keys).arg(terminal ? terminal.name : workspace.projectName);
     }
     onWantedChanged: {
-        if (wanted)
-            Accessible.announce(wanted, Accessible.Assertive);
+        if (!wanted)
+            return;
+        Accessible.announce(wanted, Accessible.Assertive);
+        arrival.restart();
     }
 
+    ParallelAnimation {
+        id: arrival
+        NumberAnimation { target: box; property: "opacity"; from: 0; to: 1; duration: box.settings.motion }
+        NumberAnimation { target: box; property: "scale"; from: 0.9; to: 1; duration: box.settings.motion; easing.type: Easing.OutCubic }
+    }
     visible: wanted
     implicitWidth: label.implicitWidth + unit * 4
     implicitHeight: label.height + unit * 3.6

@@ -7,7 +7,6 @@ Shape {
     property color colour
     readonly property var paths: ({
         expanded: "M6 9.5l6 6 6-6",
-        collapsed: "M9.5 6l6 6-6 6",
         general: "M4 7h8M18 7h2M4 17h2M12 17h8M15 4v6M9 14v6",
         appearance: "M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18zM12 3v18M12 8h7.8M12 12.5h8.8M12 17h7",
         terminal: "M3 4.5h18v15H3zM7 9l3 3-3 3M12.5 15h4.5",

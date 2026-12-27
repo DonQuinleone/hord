@@ -25,17 +25,48 @@ Rectangle {
     property int landing: -1
     Connections {
         target: list.workspace
-        function onModelReset() { list.carried = list.landing = -1; }
+        function onRowsInserted() { list.carried = list.landing = -1; }
+        function onRowsRemoved() { list.carried = list.landing = -1; }
+        function onRowsMoved() { list.carried = list.landing = -1; }
     }
     ListView {
         id: view
+        objectName: "rows"
         anchors.fill: parent
         anchors.topMargin: list.unit * 0.6
         model: list.workspace
         clip: true
         boundsBehavior: Flickable.StopAtBounds
+        // Keeps what is open in sight.
+        currentIndex: list.workspace.row
+        highlightMoveDuration: list.settings.motion
         Accessible.role: Accessible.List
         Accessible.name: qsTr("Projects")
+
+        // One that starts before another has finished takes over from it, so
+        // each of them ends with the row fully there.
+        component Glide: NumberAnimation {
+            duration: list.settings.motion
+            easing.type: Easing.OutCubic
+        }
+        component Shift: Transition {
+            enabled: list.settings.motion > 0
+            Glide { property: "y" }
+            Glide { property: "x"; to: 0 }
+            Glide { property: "opacity"; to: 1 }
+        }
+        add: Transition {
+            enabled: list.settings.motion > 0
+            Glide { property: "x"; from: -list.unit * 2; to: 0 }
+            Glide { property: "opacity"; from: 0; to: 1 }
+        }
+        remove: Transition {
+            enabled: list.settings.motion > 0
+            Glide { property: "x"; to: -list.unit * 2 }
+            Glide { property: "opacity"; to: 0 }
+        }
+        move: Shift {}
+        displaced: Shift {}
 
         delegate: Rectangle {
             id: row
@@ -51,12 +82,14 @@ Rectangle {
             required property bool collapsed
             readonly property bool project: kind === "project"
             readonly property color tint: list.settings.projectColours[colour]
-            readonly property color ink: current ? list.settings.colours.onProject : list.settings.colours.text
+            property color ink: current ? list.settings.colours.onProject : list.settings.colours.text
+            Behavior on ink { ColorAnimation { duration: list.settings.motion } }
 
             width: ListView.view.width
             height: list.unit * 2
-            color: current ? tint : "transparent"
-            border { width: list.carried === index ? 2 : 0; color: list.settings.colours.text }
+            color: Qt.alpha(tint, current ? 1 : 0)
+            Behavior on color { ColorAnimation { duration: list.settings.motion } }
+            border { width: list.carried >= 0 && list.carried === index ? 2 : 0; color: list.settings.colours.text }
             Accessible.role: Accessible.ListItem
             Accessible.name: [project ? qsTr("Project %1").arg(name) : name, state, collapsed ? qsTr("collapsed") : ""].filter(Boolean).join(", ")
             Accessible.selected: current
@@ -117,7 +150,9 @@ Rectangle {
                 anchors { right: parent.right; rightMargin: list.unit * 0.6; verticalCenter: parent.verticalCenter }
                 width: list.unit
                 height: width
-                name: row.collapsed ? "collapsed" : "expanded"
+                name: "expanded"
+                rotation: row.collapsed ? -90 : 0
+                Behavior on rotation { Glide {} }
                 colour: row.ink
                 TapHandler {
                     margin: list.unit * 0.5
@@ -151,7 +186,7 @@ Rectangle {
                     if (active) {
                         list.carried = row.index;
                     } else if (list.carried >= 0) {
-                        // Moving a row replaces all of them, this one included.
+                        // Moving a row to another project replaces it.
                         Qt.callLater(list.workspace.dragRow, list.carried, landingRow());
                         list.carried = list.landing = -1;
                     }

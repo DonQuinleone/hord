@@ -1,6 +1,7 @@
 #include "app/preferences.h"
 
 #include <QDesktopServices>
+#include <QKeySequence>
 #include <QUrl>
 
 #include "app/settings.h"
@@ -21,7 +22,10 @@ QList<std::pair<QString, QString>> outcomes() {
 
 Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* parent) : QObject(parent), settings_(settings) {
   connect(settings, &Settings::changed, this, &Preferences::changed);
-  connect(settings, &Settings::keysChanged, this, &Preferences::changed);
+  connect(settings, &Settings::keysChanged, this, [this] {
+    nameHolds();
+    emit changed();
+  });
   connect(workspace, &Workspace::toolsChanged, this, &Preferences::changed);
   connect(workspace, &Workspace::hostsChanged, this, &Preferences::changed);
 
@@ -90,12 +94,10 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .set = [=](const QVariant& value) { settings->setKeepRunning(value == "keep"); },
             .options = options({{"end", tr("End terminals")}, {"keep", tr("Keep terminals running")}})},
            {.id = "hold-to-quit",
-            .title = tr("Hold the shortcut to quit"),
             .kind = Switch,
             .get = [=] { return settings->holdToQuit(); },
             .set = [=](const QVariant& value) { settings->setHoldToQuit(value.toBool()); }},
            {.id = "hold-to-close",
-            .title = tr("Hold the shortcut to close a terminal"),
             .kind = Switch,
             .get = [=] { return settings->holdToClose(); },
             .set = [=](const QVariant& value) { settings->setHoldToClose(value.toBool()); }},
@@ -150,6 +152,11 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .set = [=](const QVariant& value) { settings->setBlur(value.toBool()); },
             .applies = [=] { return settings->transparency() > 0; }},
 #endif
+           {.id = "animations",
+            .title = tr("Animations"),
+            .kind = Switch,
+            .get = [=] { return settings->animations(); },
+            .set = [=](const QVariant& value) { settings->setAnimations(value.toBool()); }},
            {.id = "project-list",
             .title = tr("Project list"),
             .kind = Choice,
@@ -374,6 +381,20 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .remove = [=](int row) { settings->removeMacro(row); }},
        }},
   };
+  nameHolds();
+}
+
+void Preferences::nameHolds() {
+  const auto keys = [&](const char* action) {
+    const auto shortcut = settings_->menuShortcut(action);
+    return shortcut.isEmpty() ? tr("the shortcut") : QKeySequence(shortcut).toString(QKeySequence::NativeText);
+  };
+  for (auto& page : pages_) {
+    for (auto& item : page.items) {
+      if (item.id == "hold-to-quit") item.title = tr("Hold %1 to quit").arg(keys("quit"));
+      if (item.id == "hold-to-close") item.title = tr("Hold %1 to close a terminal").arg(keys("close-terminal"));
+    }
+  }
 }
 
 QVariantList Preferences::described() const {
