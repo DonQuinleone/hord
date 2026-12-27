@@ -9,7 +9,7 @@ A keyboard-first terminal for macOS and Linux that remembers where you ran each 
 - Choose from about 70 themes.
 - Open hosts from your SSH config, known hosts and Ansible inventories.
 - Run Claude Code, Codex and other AI tools as terminals, and see which one is waiting for you.
-- Leave terminals running when the window closes, if you want to.
+- Come back to your projects, with each terminal's earlier output if you want it, or leave terminals running when the window closes.
 - See pictures through the kitty graphics protocol.
 
 The [guide](docs/guide.md) covers everything. Hord is in early development.

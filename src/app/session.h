@@ -35,6 +35,8 @@ class Session : public QObject {
 
   static QString runDirectory();
   static QString scriptDirectory();
+  // What terminals showed when Hord last closed.
+  static QString historyDirectory();
 
   Session(Spec spec, Settings* settings, QObject* parent);
   ~Session() override;
@@ -52,7 +54,13 @@ class Session : public QObject {
 
   void start();
   // Connects to a terminal that was left running, and starts nothing new.
-  void reconnect();
+  // Returns false if there is none.
+  bool reconnect();
+  // Shows the saved output above the program when it first starts.
+  void restoreHistory() { restores_ = true; }
+  void saveHistory() const;
+  // Where its program is now, or where it would start.
+  QString folder() const;
   void send(const QByteArray& input);
   void report(const QByteArray& bytes);
   void resize(const hord::Size& size);
@@ -69,7 +77,8 @@ class Session : public QObject {
 
  private:
   QString socketPath() const;
-  QStringList program(QProcessEnvironment& environment) const;
+  QString historyPath() const { return historyDirectory() + "/" + spec_.id; }
+  QStringList arguments(QProcessEnvironment& environment) const;
   void begin();
   void attach();
   void launch();
@@ -98,6 +107,8 @@ class Session : public QObject {
   QString state_;
   QElapsedTimer busy_;
   int attempts_ = 0;
+  uint32_t program_ = 0;
+  bool restores_ = false;
   bool launched_ = false;
   bool started_ = false;
   bool mayLaunch_ = false;

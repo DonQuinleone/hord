@@ -446,6 +446,7 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
     if (!run(match.action)) emit action(match.action);
     return;
   }
+  if (!match.pending && !session_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) return emit action("new-shell");
   if (match.pending || commandMode_ || !session_) return;
   if (session_->ended()) {
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) session_->send("\r");

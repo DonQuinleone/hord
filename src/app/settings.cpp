@@ -230,6 +230,24 @@ QString Settings::addTool(const QString& name, const QString& command) {
   return {};
 }
 
+QString Settings::addStartProject(const QString& name, const QString& folder) {
+  if (name.trimmed().isEmpty()) return tr("Name missing");
+  auto path = folder.trimmed();
+  if (path.startsWith("~")) path.replace(0, 1, QDir::homePath());
+  if (!path.isEmpty() && !QFileInfo(path).isDir()) return tr("No such folder");
+  auto list = startProjects();
+  list.append(QJsonObject{{"name", name.trimmed()}, {"colour", int(list.size())}, {"folder", folder.trimmed()}});
+  setStartProjects(list);
+  return {};
+}
+
+void Settings::removeStartProject(int index) {
+  auto list = startProjects();
+  if (index < 0 || index >= list.size()) return;
+  list.removeAt(index);
+  setStartProjects(list);
+}
+
 void Settings::removeTool(int index) {
   auto list = tools();
   if (index < 0 || index >= list.size()) return;

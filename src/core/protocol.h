@@ -22,6 +22,7 @@ enum class Frame : uint8_t {
   Exit = 7,    // host to window: exit status
   Report = 8,  // window to host: mouse and focus reports
   Colours = 9,  // window to host: the theme, for programs that ask
+  Program = 10,  // host to window: the process id of what it runs
 };
 
 // Room for a snapshot with a full history and both screens' pictures.
@@ -38,6 +39,8 @@ struct Size {
 void appendFrame(std::string& out, Frame type, std::string_view body);
 std::string encodeSize(const Size& size);
 bool decodeSize(std::string_view body, Size& size);
+std::string encodeNumber(uint32_t number);
+uint32_t decodeNumber(std::string_view body);
 std::string encodeColours(const Colours& colours);
 bool decodeColours(std::string_view body, Colours& colours);
 std::string encodeState(const Terminal& terminal);

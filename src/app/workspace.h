@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <QAbstractListModel>
+#include <QJsonObject>
 #include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
@@ -99,6 +100,12 @@ class Workspace : public QAbstractListModel {
 
   // Lets every terminal carry on after the window closes, whatever the setting.
   void leaveRunning();
+
+  // Where the window was, and whether it was maximised or full screen.
+  QJsonObject window() const { return window_; }
+  void setWindow(const QJsonObject& window);
+  // Makes the projects that are open now the ones to start with.
+  void startWithTheseProjects();
   void openHost(const RemoteHost& host);
   void openTool(const Tool& tool);
   void select(size_t project, size_t session);
@@ -112,6 +119,7 @@ class Workspace : public QAbstractListModel {
  private:
   void load();
   void save() const;
+  void saveHistory() const;
   void add(Session::Spec spec);
   Session* adopt(Project& project, Session::Spec spec);
   void changeRows();
@@ -141,5 +149,6 @@ class Workspace : public QAbstractListModel {
   size_t project_ = 0;
   int target_ = -1;
   bool readable_ = true;
+  QJsonObject window_;
   QTimer save_;
 };

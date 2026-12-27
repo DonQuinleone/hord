@@ -1,3 +1,5 @@
+#include <memory>
+
 #include "core/terminal.h"
 
 #include "check.h"
@@ -358,6 +360,65 @@ int visibleImages(const Terminal& terminal) {
   return count;
 }
 
+// What is saved when Hord quits, as a new shell finds it.
+std::unique_ptr<Terminal> reopened(const Terminal& terminal) {
+  auto again = std::make_unique<Terminal>(terminal.snapshot(), terminal.savedMarks());
+  again->settle();
+  return again;
+}
+
+std::string screen(const Terminal& terminal) {
+  GhosttyFormatter formatter = nullptr;
+  ghostty_formatter_terminal_new(nullptr, &formatter, terminal.handle());
+  uint8_t* bytes = nullptr;
+  size_t length = 0;
+  ghostty_formatter_format_alloc(formatter, nullptr, &bytes, &length);
+  std::string text(reinterpret_cast<const char*>(bytes), length);
+  ghostty_free(nullptr, bytes, length);
+  ghostty_formatter_free(formatter);
+  return text;
+}
+
+void carriesOnBelowSavedOutput() {
+  // The new prompt replaces the one that was waiting, both lines of it.
+  const std::string_view prompt = "\x1b]133;A\x1b\\~/work\r\n$ \x1b]133;B\x1b\\";
+  Terminal marked(80, 24);
+  feed(marked, prompt);
+  run(marked, "uptime", "up 3 days\r\n", prompt);
+  auto again = reopened(marked);
+  EXPECT_EQ(screen(*again), "~/work\n$ uptime\nup 3 days");
+  feed(*again, prompt);
+  EXPECT_EQ(screen(*again), "~/work\n$ uptime\nup 3 days\n~/work\n$");
+  run(*again, "date", "today\r\n", prompt);
+  EXPECT_EQ(again->commands().size(), 2u);
+  EXPECT_EQ(again->output(0), "up 3 days");
+  EXPECT_EQ(again->output(1), "today");
+
+  // A line that was typed but not entered stays.
+  feed(marked, "half");
+  EXPECT_EQ(screen(*reopened(marked)), "~/work\n$ uptime\nup 3 days\n~/work\n$ half");
+
+  Terminal plain(80, 24);
+  session(plain);
+  again = reopened(plain);
+  EXPECT_EQ(screen(*again), "root@web:~# uptime\nup 3 days\nroot@web:~# journalctl -n 3\none\ntwo\n\nthree\nroot@web:~# true");
+  feed(*again, "root@web:~# ");
+  EXPECT_EQ(again->output(1), "one\ntwo\n\nthree");
+
+  // A full-screen program was open, with the mouse and pasting changed.
+  Terminal busy(80, 24);
+  feed(busy, prompt);
+  type(busy, "vim");
+  feed(busy, "\x1b]133;C\x1b\\\r\n\x1b[?1049h\x1b[?1000h\x1b[?2004h\x1b[?25l\x1b[5;10r\x1b[31mfull screen");
+  again = reopened(busy);
+  feed(*again, "new");
+  EXPECT_EQ(screen(*again), "~/work\n$ vim\nnew");
+  EXPECT_EQ(again->busy(), false);
+  bool mouse = true;
+  ghostty_terminal_get(again->handle(), GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse);
+  EXPECT_EQ(mouse, false);
+}
+
 void imagesSurviveRestoring() {
   Terminal terminal(80, 24);
   terminal.resize(80, 24, 8, 16);
@@ -403,4 +464,5 @@ int main() {
   linesAddedWhileEditingAreOneCommand();
   survivesClearingWhileTyping();
   restoresFromSnapshot();
+  carriesOnBelowSavedOutput();
 }

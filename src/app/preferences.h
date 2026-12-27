@@ -54,6 +54,8 @@ class Preferences : public QObject {
     // Returns what is wrong, or nothing.
     std::function<QString(const QStringList&)> add = {};
     std::function<void(int)> remove = {};
+    // Whether it applies at the moment. Without this it always does.
+    std::function<bool()> applies = {};
   };
   struct Page {
     QString id, title;
@@ -79,6 +81,7 @@ class Preferences : public QObject {
   Q_INVOKABLE QVariantList rows(const QString& id) const;
   Q_INVOKABLE QString add(const QString& id, const QStringList& values);
   Q_INVOKABLE void remove(const QString& id, int row);
+  Q_INVOKABLE bool applies(const QString& id) const;
 
  signals:
   void changed();

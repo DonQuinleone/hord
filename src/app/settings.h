@@ -68,6 +68,19 @@ class Settings : public QObject {
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
   void setKeepRunning(bool keep) { set("keepRunning", keep); }
+  // "home", "projects", "terminals" or "chosen".
+  QString opens() const { return value("opens", "projects").toString(); }
+  void setOpens(const QString& what) { set("opens", what); }
+  // "last", "maximised" or "full-screen".
+  QString window() const { return value("window", "last").toString(); }
+  void setWindow(const QString& state) { set("window", state); }
+  // The projects to open when that is "chosen".
+  QJsonArray startProjects() const { return value("startProjects", QJsonArray()).toArray(); }
+  void setStartProjects(const QJsonArray& projects) { set("startProjects", projects); }
+  bool holdToQuit() const { return value("holdToQuit", true).toBool(); }
+  void setHoldToQuit(bool hold) { set("holdToQuit", hold); }
+  bool holdToClose() const { return value("holdToClose", true).toBool(); }
+  void setHoldToClose(bool hold) { set("holdToClose", hold); }
   bool markCommands() const { return value("markCommands", true).toBool(); }
   void setMarkCommands(bool mark) { set("markCommands", mark); }
   // The SSH hosts whose shells are asked to mark commands too.
@@ -98,6 +111,8 @@ class Settings : public QObject {
   Q_INVOKABLE void removeInventory(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
   Q_INVOKABLE void removeTool(int index);
+  QString addStartProject(const QString& name, const QString& folder);
+  void removeStartProject(int index);
 
   // Every action with its label and its shortcuts in both modes.
   QVariantList shortcuts() const;
