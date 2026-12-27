@@ -81,6 +81,8 @@ const QList<Action>& Keymap::actions() {
       {"font", "Font"},
       {"keep-running", "Keep terminals running"},
       {"refresh-hosts", "Refresh hosts"},
+      {"toggle-status-bar", "Show or hide the status bar"},
+      {"edit-status-bar", "Edit the status bar"},
       {"edit-macros", "Edit macros"},
       {"settings", "Settings"},
       {"settings-file", "Open settings file"},

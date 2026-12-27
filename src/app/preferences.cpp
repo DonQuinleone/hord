@@ -197,6 +197,39 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .options = options({{"none", tr("Neither")}, {"left", tr("Left")}, {"right", tr("Right")}, {"both", tr("Both")}})},
 #endif
        }},
+      {"status-bar",
+       tr("Status Bar"),
+       "rectangle.bottomthird.inset.filled",
+       {
+           {.id = "show-status-bar",
+            .title = tr("Show the status bar"),
+            .kind = Switch,
+            .get = [=] { return settings->showStatusBar(); },
+            .set = [=](const QVariant& value) { settings->setShowStatusBar(value.toBool()); }},
+           {.id = "status-parts",
+            .title = tr("From left to right"),
+            .kind = List,
+            .rows =
+                [=] {
+                  QList<Row> result;
+                  for (const auto& part : settings->statusParts()) result.append({part.label(), part.command});
+                  return result;
+                },
+            .ways =
+                [=] {
+                  const auto parts = settings->statusParts();
+                  QList<Way> result;
+                  for (const auto& id : {"terminal", "branch", "folder", "host", "result", "time", "hints", "space"}) {
+                    if (const StatusPart part{id}; part.id == "space" || !parts.contains(part)) result.append({id, part.label()});
+                  }
+                  result.append({"command", tr("Command"), {{tr("Name")}, {tr("Command that prints one line")}}});
+                  return result;
+                },
+            .add = [=](const QStringList& values) { return settings->addStatusPart({values.value(0), values.value(1), values.value(2)}); },
+            .remove = [=](int row) { settings->removeStatusPart(row); },
+            .move = [=](int from, int to) { settings->moveStatusPart(from, to); },
+            .applies = [=] { return settings->showStatusBar(); }},
+       }},
       {"keyboard",
        tr("Keyboard"),
        "keyboard",
@@ -345,7 +378,7 @@ QVariantList Preferences::described() const {
     for (const auto& item : page.items) {
       QStringList fields;
       for (const auto& field : item.fields) fields.append(field.title);
-      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}});
+      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}, {"moves", bool(item.move)}});
     }
     result.append(QVariantMap{{"id", page.id}, {"title", page.title}, {"items", items}});
   }
@@ -405,6 +438,10 @@ QString Preferences::add(const QString& id, const QStringList& values) {
 
 void Preferences::remove(const QString& id, int row) {
   if (const auto* item = find(id); item && item->remove) item->remove(row);
+}
+
+void Preferences::move(const QString& id, int from, int to) {
+  if (const auto* item = find(id); item && item->move) item->move(from, to);
 }
 
 bool Preferences::applies(const QString& id) const {

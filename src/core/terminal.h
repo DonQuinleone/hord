@@ -70,6 +70,9 @@ class Terminal {
 
   std::vector<Command> commands(size_t first = 0, size_t count = SIZE_MAX) const;
   size_t commandCount() const { return places().size(); }
+  // What the shell reports of the last command it marked.
+  bool running() const { return running_; }
+  std::optional<int32_t> lastStatus() const;
   // Whether the last command has yet to return to its prompt.
   bool busy() const;
   std::string output(size_t command, bool includeCommand = false) const;

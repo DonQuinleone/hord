@@ -15,6 +15,18 @@
 #include "app/keymap.h"
 #include "app/theme.h"
 
+// One part of the status bar. "space" pushes what follows it to the right, and
+// "command" shows the first line that a command prints.
+struct StatusPart {
+  QString id;
+  QString name = {};
+  QString command = {};
+  // How often the command runs, in seconds.
+  int every = 30;
+  QString label() const;
+  bool operator==(const StatusPart&) const = default;
+};
+
 // A command, and what becomes of what it prints: "copy", "secret" or "type".
 // "here" runs it in the terminal that is open, and "open" in a new one.
 struct Macro {
@@ -36,6 +48,7 @@ class Settings : public QObject {
   Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY changed)
   Q_PROPERTY(bool markCommands READ markCommands WRITE setMarkCommands NOTIFY changed)
   Q_PROPERTY(bool showProjects READ showProjects WRITE setShowProjects NOTIFY changed)
+  Q_PROPERTY(bool showStatusBar READ showStatusBar WRITE setShowStatusBar NOTIFY changed)
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
@@ -118,6 +131,8 @@ class Settings : public QObject {
   bool marks(const QString& host, const QStringList& groups) const;
   bool showProjects() const { return value("showProjects", true).toBool(); }
   void setShowProjects(bool show) { set("showProjects", show); }
+  bool showStatusBar() const { return value("showStatusBar", true).toBool(); }
+  void setShowStatusBar(bool show) { set("showStatusBar", show); }
   bool compactProjects() const { return value("compactProjects", false).toBool(); }
   void setCompactProjects(bool compact) { set("compactProjects", compact); }
   // In multiples of the label size. A width too small for names is compact.
@@ -128,6 +143,7 @@ class Settings : public QObject {
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
   QList<HostSource> hostSources() const;
+  QList<StatusPart> statusParts() const;
   QList<Macro> macros() const;
   QStringList macroNames() const;
   QJsonArray tools() const;
@@ -138,6 +154,9 @@ class Settings : public QObject {
   // These return what is wrong, or nothing.
   QString addHostSource(const HostSource& source);
   void removeHostSource(int index);
+  QString addStatusPart(const StatusPart& part);
+  void moveStatusPart(int from, int to);
+  void removeStatusPart(int index);
   QString addMacro(const Macro& macro);
   void removeMacro(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
@@ -179,6 +198,7 @@ class Settings : public QObject {
   void set(const QString& key, const QJsonValue& value);
   void setHostSources(const QList<HostSource>& sources);
   void setMacros(const QList<Macro>& macros);
+  void setStatusParts(const QList<StatusPart>& parts);
   void loadKeys();
   void save();
   void setKeys(const QString& action, const QList<int>& sequence);

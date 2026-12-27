@@ -25,9 +25,6 @@ bool keep(const QString& path, const QByteArray& text) {
   return file.open(QIODevice::WriteOnly) && file.write(text) == text.size() && file.commit();
 }
 
-// Printed before the output, because a shell may greet the user first.
-constexpr char kStart = 0x1e;
-
 // What went wrong: the first error, or else the first warning, or else the last
 // thing the program said.
 QString complaint(const QByteArray& errors) {
@@ -101,23 +98,28 @@ exec "${SHELL:-sh}" -l
   return "'" + QString(command).replace("'", "'\\''") + "'";
 }
 
-QProcess* runInShell(const QString& command, const QString& folder, QProcessEnvironment environment, int timeout, QObject* parent,
-                     std::function<void(const ShellResult&)> done) {
+QProcess* startInShell(const QString& command, const QString& folder, QProcessEnvironment environment, QObject* parent) {
   auto* process = new QProcess(parent);
   if (!folder.isEmpty()) process->setWorkingDirectory(folder);
   // Every shell reads this in the same way, whatever its own rules for quoting.
   environment.insert("HORD_RUN", "unset HORD_RUN; printf '\\036'; " + command);
   process->setProcessEnvironment(environment);
-  process->setStandardInputFile(QProcess::nullDevice());
   // An interactive shell would take over the terminal that Hord was started from.
   process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
+  process->start(userShell(), {"-l", "-i", "-c", "exec sh -c \"$HORD_RUN\""});
+  return process;
+}
+
+QProcess* runInShell(const QString& command, const QString& folder, QProcessEnvironment environment, int timeout, QObject* parent,
+                     std::function<void(const ShellResult&)> done) {
+  auto* process = startInShell(command, folder, std::move(environment), parent);
+  process->closeWriteChannel();
   QObject::connect(process, &QProcess::finished, parent, [=](int code, QProcess::ExitStatus status) {
     process->deleteLater();
     const auto all = process->readAllStandardOutput();
-    done({code, status == QProcess::CrashExit, all.mid(all.indexOf(kStart) + 1), complaint(process->readAllStandardError())});
+    done({code, status == QProcess::CrashExit, all.mid(all.indexOf(kShellMark) + 1), complaint(process->readAllStandardError())});
   });
   QTimer::singleShot(timeout, process, [process] { stopInShell(process); });
-  process->start(userShell(), {"-l", "-i", "-c", "exec sh -c \"$HORD_RUN\""});
   return process;
 }
 

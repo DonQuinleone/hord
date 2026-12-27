@@ -45,6 +45,7 @@ qt_add_qml_module(hord-app
     src/app/keys.cpp src/app/keys.h
     src/app/logos.cpp src/app/logos.h
     src/app/macros.cpp src/app/macros.h
+    src/app/parts.cpp src/app/parts.h
     src/app/preferences.cpp src/app/preferences.h
     src/app/secret.cpp src/app/secret.h
     src/app/session.cpp src/app/session.h

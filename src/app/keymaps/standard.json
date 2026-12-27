@@ -23,6 +23,7 @@
     "Mod+R": "rename",
     "Mod+B": "toggle-projects",
     "Mod+Shift+B": "compact-projects",
+    "mac:Mod+/": "toggle-status-bar",
     "mac:Mod+Alt+B": "collapse-project",
     "linux:Alt+Shift+B": "collapse-project",
     "mac:Mod+Alt+Up": "move-up",

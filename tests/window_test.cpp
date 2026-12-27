@@ -14,6 +14,7 @@
 #include "app/hosts.h"
 #include "app/logos.h"
 #include "app/keymap.h"
+#include "app/parts.h"
 #include "app/preferences.h"
 #include "app/secret.h"
 #include "app/settings.h"
@@ -164,6 +165,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
         QCOMPARE(app.terminal()->output(0, true).substr(0, 12), "user ~\nfar> ");
         QCOMPARE(app.terminal()->output(1), "");
         QCOMPARE(commands[2].status.value_or(-1), 3);
+        QCOMPARE(app.terminal()->lastStatus().value_or(-1), 0);
         QCOMPARE(commands[3].status.value_or(-1), 0);
         QCOMPARE(app.terminal()->output(3), "cost in far>");
         app.type("sleep 5");
@@ -1026,6 +1028,56 @@ stty sane
     app.workspace.closeTerminal();
   }
 
+  void showsPartsInTheStatusBar() {
+    const auto project = QFileInfo(home_.path()).canonicalFilePath() + "/project";
+    QDir().mkpath(project + "/.git/worktrees/other");
+    QDir().mkpath(project + "/source");
+    QDir().mkpath(home_.path() + "/other");
+    writeFile(project + "/.git/HEAD", "ref: refs/heads/feature/bar\n");
+    writeFile(project + "/.git/worktrees/other/HEAD", "0123456789abcdef\n");
+    writeFile(home_.path() + "/other/.git", "gitdir: ../project/.git/worktrees/other\n");
+    QCOMPARE(Parts::branchOf(project + "/source"), "feature/bar");
+    QCOMPARE(Parts::branchOf(home_.path() + "/other"), "0123456");
+    QCOMPARE(Parts::branchOf("/"), "");
+
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    auto* parts = app.window->findChild<Parts*>();
+    auto* bar = app.window->findChild<QQuickItem*>("status");
+    const auto text = [&](const QString& id) { return parts->values().value(parts->ids().indexOf(id)).toMap()["text"].toString(); };
+    QCOMPARE(parts->ids(), QStringList({"terminal", "branch", "space", "hints", "time"}));
+    QVERIFY(!text("time").isEmpty());
+    QCOMPARE(text("branch"), "");
+    app.run("cd project/source");
+    QTRY_COMPARE(text("branch"), "feature/bar");
+
+    // A command starts again in each folder, and only its first line shows.
+    QCOMPARE(app.settings.addStatusPart({"command", "Here", "basename \"$PWD\"; echo more; echo wrong >&2"}), QString());
+    QVERIFY(!app.settings.addStatusPart({"command", "", "date"}).isEmpty());
+    app.settings.addStatusPart({"folder"});
+    QTRY_COMPARE(text("command"), "source");
+    QCOMPARE(text("folder"), "~/project/source");
+    app.run("cd ..");
+    QTRY_COMPARE(text("command"), "project");
+    app.settings.moveStatusPart(5, 0);
+    QCOMPARE(parts->ids().first(), "command");
+    QCOMPARE(text("command"), "project");
+    app.settings.removeStatusPart(0);
+    QVERIFY(!parts->ids().contains("command"));
+
+    // Hiding it leaves its room to the terminal, but messages still show.
+    const auto before = app.view->height();
+    app.run("true");
+    QMetaObject::invokeMethod(app.window, "run", QVariant("toggle-status-bar"), QVariant(-1));
+    QTRY_VERIFY(!bar->isVisible());
+    QCOMPARE(app.view->height(), before + bar->height());
+    QVERIFY(parts->ids().isEmpty());
+    app.key(Qt::Key_Up, kMod);
+    QTRY_VERIFY(bar->isVisible() && bar->width() < app.window->width() / 2);
+    app.key(Qt::Key_Escape);
+    QTRY_VERIFY(!bar->isVisible());
+  }
+
   void takesSecretsAway() {
     auto* clipboard = QGuiApplication::clipboard();
     SecretClipboard secrets;
@@ -1256,6 +1308,30 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       about->close();
       app.view->run("terminal-mode");
       app.shot("9-window-" + theme);
+    }
+    writeFile(home_.path() + "/.git", "gitdir: git\n");
+    QDir().mkpath(home_.path() + "/git");
+    writeFile(home_.path() + "/git/HEAD", "ref: refs/heads/rolling-restart\n");
+    app.settings.addStatusPart({"folder"});
+    app.settings.addStatusPart({"command", "Battery", "echo 87%"});
+    app.settings.moveStatusPart(5, 2);
+    work.select(0, 2);
+    QTest::qWait(700);
+    for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
+      app.settings.setTheme(theme);
+      app.settings.setFontSize(size);
+      QTest::qWait(100);
+      app.shot("16-status-" + theme);
+      work.current()->send("uptime\r");
+      QTRY_VERIFY(app.terminal()->commandCount() > 0 && !app.terminal()->busy());
+      app.view->showCommand(0);
+      app.key(Qt::Key_C, kMod);
+      app.shot("16-status-noting-" + theme);
+      app.settings.setShowStatusBar(false);
+      app.shot("16-status-hidden-" + theme);
+      app.settings.setShowStatusBar(true);
+      app.view->run("terminal-mode");
+      QTest::qWait(700);
     }
     app.settings.setTheme("dark");
     for (const int size : {14, 34}) {

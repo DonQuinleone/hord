@@ -557,6 +557,11 @@ GhosttyPointCoordinate Terminal::end(const std::vector<Place>& places, size_t co
   return {0, cursor().y + 1};
 }
 
+std::optional<int32_t> Terminal::lastStatus() const {
+  const auto last = std::find_if(entries_.rbegin(), entries_.rend(), [](const Entry& entry) { return entry.kind == Entry::Shell; });
+  return last == entries_.rend() ? std::nullopt : last->status;
+}
+
 bool Terminal::busy() const {
   if (marked_ && !running_) return false;
   // Inside an SSH session, the prompt there shows whether it is waiting.

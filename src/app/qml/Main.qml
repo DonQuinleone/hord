@@ -95,6 +95,8 @@ Window {
         case "settings": return openSettings("");
         case "shortcuts": return openSettings("keyboard");
         case "edit-macros": return openSettings("macros");
+        case "toggle-status-bar": settings.showStatusBar = !settings.showStatusBar; return;
+        case "edit-status-bar": return openSettings("status-bar");
         case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
         case "guide": return guideWindow.open();
         case "about": return aboutWindow.open();
@@ -212,7 +214,7 @@ Window {
     TerminalView {
         id: terminal
         objectName: "terminal"
-        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
         session: window.workspace.current
         settings: window.settings
         accent: window.settings.projectColours[window.workspace.projectColour]
@@ -237,7 +239,7 @@ Window {
         objectName: "projects"
         visible: window.settings.showProjects
         width: visible ? implicitWidth : 0
-        anchors { left: parent.left; top: menus.bottom; bottom: status.top }
+        anchors { left: parent.left; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
         settings: window.settings
         workspace: window.workspace
         unit: window.unit
@@ -249,17 +251,18 @@ Window {
     StatusBar {
         id: status
         objectName: "status"
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        anchors { right: parent.right; bottom: parent.bottom }
         settings: window.settings
         workspace: window.workspace
         terminal: terminal
         unit: window.unit
         onChosen: id => window.run(id)
+        onMenuWanted: at => Qt.callLater(window.popup, "status", -1, at)
     }
     SearchBox {
         id: searchBox
         objectName: "search"
-        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: status.top }
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
         settings: window.settings
         switcher: window.switcher
         unit: window.unit
