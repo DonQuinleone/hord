@@ -33,12 +33,16 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(QVariantList panes READ panes NOTIFY currentChanged)
   Q_PROPERTY(QVariantList dividers READ dividers NOTIFY currentChanged)
   Q_PROPERTY(int pane READ pane NOTIFY currentChanged)
+  // The row of the project list for what is open.
+  Q_PROPERTY(int row READ row NOTIFY currentChanged)
   Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
 
  public:
   enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole, CollapsedRole };
 
   struct Project {
+    // Stays the same wherever the project goes.
+    int key = nextKey_++;
     QString name;
     int colour = 0;
     QString folder;
@@ -80,6 +84,7 @@ class Workspace : public QAbstractListModel {
   QVariantList panes() const;
   QVariantList dividers() const;
   int pane() const;
+  int row() const { return rowOf(project_) + (shown(project()) ? 1 + int(project().open) : 0); }
   Q_INVOKABLE void selectPane(int pane);
   // Opens a new terminal beside the one in front, or below it.
   Q_INVOKABLE void split(bool below);
@@ -134,6 +139,8 @@ class Workspace : public QAbstractListModel {
 
  signals:
   void currentChanged();
+  // A new terminal has opened.
+  void opened();
   void toolsChanged();
   void hostsChanged();
   void message(const QString& text);
@@ -153,6 +160,8 @@ class Workspace : public QAbstractListModel {
   // The same, ready for a new terminal in the project that is open.
   Session::Spec named(Session::Spec spec) const;
   void changeRows();
+  // Adds, removes and moves rows until the list matches the projects.
+  void syncRows();
   struct Place {
     size_t project = 0;
     size_t session = 0;
@@ -176,6 +185,14 @@ class Workspace : public QAbstractListModel {
   QList<HostSource> hostSources_;
   QJsonArray ownTools_;
   std::vector<Project> projects_;
+  // The project list as it was last told to anyone who shows it.
+  struct Row {
+    int project;
+    const Session* session;
+    bool operator==(const Row&) const = default;
+  };
+  std::vector<Row> rows_;
+  static inline int nextKey_ = 0;
   size_t project_ = 0;
   int target_ = -1;
   // Shows only the terminal in front, whatever it was split with.

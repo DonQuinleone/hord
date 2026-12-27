@@ -19,6 +19,16 @@ TerminalView {
     width: edge(place.right, parent.width) - x - (place.right > 0.9999 ? 0 : line)
     height: edge(place.bottom, parent.height) - y - (place.bottom > 0.9999 ? 0 : line)
 
+    // For a new terminal. The size stays as it is, since programs are told it.
+    function appear() { arrival.restart(); }
+    transform: Translate { id: rise }
+    ParallelAnimation {
+        id: arrival
+        NumberAnimation { target: pane; property: "opacity"; from: 0; to: 1; duration: pane.settings.motion }
+        NumberAnimation { target: rise; property: "y"; from: pane.unit; to: 0; duration: pane.settings.motion; easing.type: Easing.OutCubic }
+        NumberAnimation { target: glow; property: "opacity"; from: 1; to: 0; duration: pane.settings.motion * 4; easing.type: Easing.InQuad }
+    }
+
     session: shown?.session ?? null
     accent: settings.projectColours[workspace.projectColour]
     onActiveFocusChanged: if (activeFocus) workspace.selectPane(index)
@@ -31,6 +41,15 @@ TerminalView {
         visible: pane.current && pane.workspace.panes.length > 1
         color: "transparent"
         border { width: 3; color: pane.accent }
+    }
+    Rectangle {
+        id: glow
+        objectName: "glow"
+        anchors.fill: parent
+        visible: opacity > 0
+        opacity: 0
+        color: "transparent"
+        border { width: Math.max(3, pane.unit * 0.3); color: pane.accent }
     }
     Rectangle {
         objectName: "address"

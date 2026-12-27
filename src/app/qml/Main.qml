@@ -246,6 +246,7 @@ Window {
         id: area
         anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
         opacity: searchBox.visible && !window.switcher.choice.endsWith("theme") ? 0.35 : 1
+        Behavior on opacity { NumberAnimation { duration: window.settings.motion } }
         Repeater {
             id: views
             model: panes
@@ -334,6 +335,7 @@ Window {
     Connections {
         target: window.workspace
         function onCurrentChanged() { window.showPanes(); }
+        function onOpened() { views.itemAt(window.workspace.pane).appear(); }
         function onMessage(text) { status.message = text; }
     }
     Connections {

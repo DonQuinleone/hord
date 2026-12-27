@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QQuickItem>
 #include <QTimer>
+#include <QVariantAnimation>
 #include <QtQml/qqmlregistration.h>
 
 #include "app/keys.h"
@@ -184,6 +185,9 @@ class TerminalView : public QQuickItem {
   QTimer hold_;
   // Passes on the size once everything that changes it has been done.
   QTimer fit_;
+  // Lights up the commands that have just been copied, and fades.
+  QVariantAnimation glow_;
+  int glowFirst_ = -1, glowLast_ = -1;
   // Whether copies_ has a whole picture that was not drawn yet.
   bool kept_ = false;
   QTimer animation_, blink_;

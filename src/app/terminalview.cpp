@@ -25,6 +25,10 @@
 namespace {
 
 constexpr qreal kPadding = 8;
+// How strong the light on copied commands is, and how much longer than other
+// movements it lasts.
+constexpr double kGlow = 0.45;
+constexpr int kGlowFor = 3;
 constexpr qreal kBar = 8;
 constexpr int kLinesPerNotch = 3;
 constexpr int kBlinkTime = 1000;
@@ -181,6 +185,9 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   connect(&fit_, &QTimer::timeout, this, [this] {
     if (session_) session_->resize({static_cast<uint16_t>(columns_), static_cast<uint16_t>(lines_), static_cast<uint32_t>(cell_.width()), static_cast<uint32_t>(cell_.height())});
   });
+  glow_.setStartValue(kGlow);
+  glow_.setEndValue(0.0);
+  connect(&glow_, &QVariantAnimation::valueChanged, this, &TerminalView::redraw);
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
   connect(&blink_, &QTimer::timeout, this, [this] {
@@ -215,6 +222,7 @@ void TerminalView::setSession(Session* session) {
   kept_ = false;
   copies_.clear();
   tail_.reset();
+  glow_.stop();
   aim({});
   if (session) {
     connect(session, &Session::updated, this, &TerminalView::refresh);
@@ -593,6 +601,12 @@ void TerminalView::copy(bool withCommand) {
     if (!part.isEmpty()) parts.append(part);
   }
   copyText(parts.join('\n'));
+  if (!parts.isEmpty() && settings_->motion()) {
+    glowFirst_ = first;
+    glowLast_ = last;
+    glow_.setDuration(kGlowFor * settings_->motion());
+    glow_.start();
+  }
   if (commandMode_ && first_ >= 0) {
     leaveSelection();
     scrollToPrompt();
@@ -1084,8 +1098,10 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
   const int cursorRow = cursorShown(cursor) ? cursor.viewport_y : -1;
   const bool solid = cursorSolid(cursor);
 
-  std::vector<hord::Command> chosen;
+  std::vector<hord::Command> chosen, copied;
   if (first_ >= 0) chosen = session_->terminal()->commands(size_t(first_), size_t(last_ - first_) + 1);
+  if (glow_.state() == QAbstractAnimation::Running) copied = session_->terminal()->commands(size_t(glowFirst_), size_t(glowLast_ - glowFirst_) + 1);
+  const Colour light = blend({}, colour(accent_), glow_.currentValue().toDouble());
 
   const int left = pixels(kPadding + kBar);
   ghostty_render_state_get(copy.state.get(), GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
@@ -1110,6 +1126,7 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
       fill(0, pixels(width()), band);
       fill(0, pixels(kBar), colour(accent_));
     }
+    if (!copied.empty() && number >= copied.front().row && number < copied.back().endRow) fill(0, pixels(width()), light);
 
     // The first column of a chosen command's own text on this row.
     int boldFrom = columns;

@@ -1,3 +1,4 @@
+#include <QAbstractItemModelTester>
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QGuiApplication>
@@ -54,7 +55,8 @@ const QString kSystemPath = qEnvironmentVariable("PATH");
 
 // The whole app, as main() puts it together.
 struct App {
-  App() {
+  explicit App(bool animated = false) {
+    settings.setAnimations(animated);
     QObject::connect(&engine, &QQmlEngine::warnings, [](const QList<QQmlError>& list) { warnings += list.size(); });
     owned = openWindow(engine, settings, workspace, switcher);
     window = owned.get();
@@ -96,6 +98,8 @@ struct App {
   static inline qsizetype warnings = 0;
   Settings settings;
   Workspace workspace{&settings};
+  // Fails the test if the project list is ever told something untrue.
+  QAbstractItemModelTester honest{&workspace, QAbstractItemModelTester::FailureReportingMode::QtTest};
   Switcher switcher{&workspace, &settings};
   QQmlEngine engine;
   std::unique_ptr<QQuickWindow> owned;
@@ -755,6 +759,40 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(order(again.workspace), "Web: b a d c Mail: Home:");
   }
 
+  void settlesHoweverFastThingsChange() {
+    App app(true);
+    auto* rows = app.window->findChild<QQuickItem*>("projects")->findChild<QQuickItem*>("rows");
+    const auto settled = [&] {
+      const auto* content = rows->property("contentItem").value<QQuickItem*>();
+      int shown = 0;
+      for (const auto* row : content->childItems()) {
+        const auto index = row->property("index");
+        if (!index.isValid() || index.toInt() < 0) continue;
+        if (row->opacity() != 1 || row->x() != 0 || row->y() != index.toInt() * row->height()) return false;
+        ++shown;
+      }
+      return shown == app.workspace.rowCount();
+    };
+    QTRY_VERIFY(settled());
+    app.workspace.newShell();
+    QVERIFY(app.pane()->opacity() < 1);
+    // Programs are told the size, so that must not be animated.
+    QCOMPARE(app.pane()->size(), app.pane()->parentItem()->size());
+    app.workspace.newShell();
+    app.workspace.newProject("Second");
+    app.workspace.newShell();
+    QTest::qWait(30);
+    app.shot("40-arriving");
+    app.workspace.closeTerminal(1);
+    app.workspace.moveTerminalBy(-1);
+    app.workspace.toggleProject(0);
+    app.workspace.toggleProject(0);
+    app.workspace.moveProjectBy(-1);
+    QTRY_VERIFY(settled());
+    QTRY_COMPARE(app.pane()->opacity(), 1.0);
+    app.shot("41-arrived");
+  }
+
   void opensThePreferredTool() {
     App app;
     QTRY_VERIFY(app.workspace.toolNames().contains("Claude Code"));
@@ -1023,6 +1061,13 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.find("Close terminal");
     app.key(Qt::Key_Return);
     QCOMPARE(left(), 1u);
+
+    // Each of the two has a setting of its own.
+    app.settings.setHoldToClose(false);
+    app.workspace.newShell();
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 1u);
+    QVERIFY(!message->isVisible());
 
     QSignalSpy quits(&app.engine, &QQmlEngine::quit);
     QTest::keyPress(app.window, Qt::Key_Q, kMod);

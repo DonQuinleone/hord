@@ -12,21 +12,24 @@ FocusScope {
     signal closed()
     signal answered(string text)
 
+    function appear() {
+        visible = true;
+        arrival.restart();
+        field.forceActiveFocus();
+    }
     function search(choice, commands) {
         prompt = "";
         title = qsTr(titles[choice]);
         switcher.open(choice, commands);
         field.text = "";
-        visible = true;
-        field.forceActiveFocus();
+        appear();
     }
     function ask(label, value) {
         prompt = label;
         title = label;
         field.text = value;
         field.selectAll();
-        visible = true;
-        field.forceActiveFocus();
+        appear();
     }
     function close() {
         visible = false;
@@ -68,7 +71,14 @@ FocusScope {
         anchors.fill: parent
         onClicked: box.close()
     }
+    ParallelAnimation {
+        id: arrival
+        NumberAnimation { target: panel; property: "opacity"; from: 0; to: 1; duration: box.settings.motion }
+        NumberAnimation { target: drop; property: "y"; from: -box.unit; to: 0; duration: box.settings.motion; easing.type: Easing.OutCubic }
+    }
     Rectangle {
+        id: panel
+        transform: Translate { id: drop }
         anchors.horizontalCenter: parent.horizontalCenter
         y: box.unit * 1.4
         width: Math.min(parent.width * 0.84, box.unit * 52)

@@ -720,7 +720,12 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
       resized = YES;
     }
     switch (item.kind) {
-      case Preferences::Switch: ((NSButton*)_controls[i]).state = value.toBool() ? NSControlStateValueOn : NSControlStateValueOff; break;
+      case Preferences::Switch: {
+        NSButton* button = _controls[i];
+        button.title = item.title.toNSString();
+        button.state = value.toBool() ? NSControlStateValueOn : NSControlStateValueOff;
+        break;
+      }
       case Preferences::Choice: {
         NSPopUpButton* choice = _controls[i];
         [choice removeAllItems];

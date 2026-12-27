@@ -222,6 +222,8 @@ Panes Workspace::shownPanes() const {
 }
 
 void Workspace::show() {
+  // What a terminal says from here on is about a row that is in the list.
+  syncRows();
   const auto panes = shownPanes();
   for (const auto& p : projects_) {
     for (const auto& s : p.sessions) {
@@ -275,6 +277,7 @@ void Workspace::split(bool below) {
   std::rotate(sessions.begin() + ptrdiff_t(next), sessions.end() - 1, sessions.end());
   project().collapsed = false;
   select(project_, next);
+  emit opened();
 }
 
 void Workspace::moveDivider(int divider, double share) {
@@ -387,9 +390,39 @@ Session* Workspace::adopt(Project& project, Session::Spec spec) {
   return session;
 }
 
+void Workspace::syncRows() {
+  std::vector<Row> wanted;
+  for (const auto& p : projects_) {
+    wanted.push_back({p.key, nullptr});
+    if (p.collapsed) continue;
+    for (const auto& s : p.sessions) wanted.push_back({p.key, s.get()});
+  }
+  // Moving a terminal to another project replaces its row.
+  for (int i = int(rows_.size()) - 1; i >= 0; --i) {
+    if (std::find(wanted.begin(), wanted.end(), rows_[size_t(i)]) != wanted.end()) continue;
+    beginRemoveRows({}, i, i);
+    rows_.erase(rows_.begin() + i);
+    endRemoveRows();
+  }
+  for (int i = 0; i < int(wanted.size()); ++i) {
+    const auto found = std::find(rows_.begin() + i, rows_.end(), wanted[size_t(i)]);
+    const int from = int(found - rows_.begin());
+    if (from == i && found != rows_.end()) continue;
+    if (found == rows_.end()) {
+      beginInsertRows({}, i, i);
+      rows_.insert(rows_.begin() + i, wanted[size_t(i)]);
+      endInsertRows();
+    } else {
+      beginMoveRows({}, from, from, {}, i);
+      std::rotate(rows_.begin() + i, found, found + 1);
+      endMoveRows();
+    }
+  }
+}
+
 void Workspace::changeRows() {
-  beginResetModel();
-  endResetModel();
+  syncRows();
+  emit dataChanged(index(0), index(rowCount() - 1));
   emit currentChanged();
   save_.start();
 }
@@ -449,6 +482,7 @@ void Workspace::add(Session::Spec spec) {
   project().collapsed = false;
   adopt(project(), named(std::move(spec)));
   select(project_, project().sessions.size() - 1);
+  emit opened();
 }
 
 Session::Spec Workspace::named(Session::Spec spec) const {
@@ -694,54 +728,51 @@ void Workspace::selectRow(int row) {
   select(place.project, place.session);
 }
 
-int Workspace::rowCount(const QModelIndex& parent) const {
-  if (parent.isValid()) return 0;
-  return rowOf(projects_.size());
-}
+int Workspace::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : static_cast<int>(rows_.size()); }
 
 QVariant Workspace::data(const QModelIndex& index, int role) const {
-  int row = index.row();
-  for (size_t p = 0; p < projects_.size() && row >= 0; ++p) {
-    const auto& project = projects_[p];
-    if (role == ColourRole && row <= shown(project)) return project.colour;
-    if (row == 0) {
-      switch (role) {
-        case KindRole: return "project";
-        case NameRole: return project.name;
-        case CountRole: return static_cast<int>(project.sessions.size());
-        case CurrentRole: return p == project_ && shown(project) == 0;
-        case CollapsedRole: return project.collapsed;
-        case StateRole: {
-          if (!project.collapsed) return QString();
-          QStringList states;
-          for (const auto& s : project.sessions) states.append(s->state());
-          for (const auto& state : {Session::tr("Waiting"), Session::tr("Bell"), Session::tr("Done")}) {
-            if (states.contains(state)) return state;
-          }
-          return QString();
+  if (!index.isValid() || index.row() >= rowCount()) return {};
+  const auto [key, shownSession] = rows_[static_cast<size_t>(index.row())];
+  const auto it = std::find_if(projects_.begin(), projects_.end(), [&](const Project& p) { return p.key == key; });
+  if (it == projects_.end()) return {};
+  const auto& project = *it;
+  const bool open = it - projects_.begin() == static_cast<ptrdiff_t>(project_);
+  if (role == ColourRole) return project.colour;
+  if (!shownSession) {
+    switch (role) {
+      case KindRole: return "project";
+      case NameRole: return project.name;
+      case CountRole: return static_cast<int>(project.sessions.size());
+      case CurrentRole: return open && shown(project) == 0;
+      case CollapsedRole: return project.collapsed;
+      case StateRole: {
+        if (!project.collapsed) return QString();
+        QStringList states;
+        for (const auto& s : project.sessions) states.append(s->state());
+        for (const auto& state : {Session::tr("Waiting"), Session::tr("Bell"), Session::tr("Done")}) {
+          if (states.contains(state)) return state;
         }
-        case NumberRole: return 0;
-        default: return QString();
+        return QString();
       }
+      case IconRole: return QString();
+      case NumberRole: return 0;
+      default: return {};
     }
-    --row;
-    if (row < shown(project)) {
-      const auto& session = *project.sessions[static_cast<size_t>(row)];
-      switch (role) {
-        case KindRole: return "terminal";
-        case NameRole: return session.name();
-        case IconRole: return session.icon();
-        case StateRole: return session.state();
-        case CountRole: return 0;
-        case CollapsedRole: return false;
-        case NumberRole: return row + 1;
-        case CurrentRole: return p == project_ && static_cast<size_t>(row) == project.open;
-        default: return {};
-      }
-    }
-    row -= shown(project);
   }
-  return {};
+  const auto found = std::find_if(project.sessions.begin(), project.sessions.end(), [&](const auto& s) { return s.get() == shownSession; });
+  if (found == project.sessions.end()) return {};
+  const auto number = static_cast<size_t>(found - project.sessions.begin());
+  switch (role) {
+    case KindRole: return "terminal";
+    case NameRole: return (*found)->name();
+    case IconRole: return (*found)->icon();
+    case StateRole: return (*found)->state();
+    case CountRole: return 0;
+    case CollapsedRole: return false;
+    case NumberRole: return static_cast<int>(number) + 1;
+    case CurrentRole: return open && number == project.open;
+    default: return {};
+  }
 }
 
 QHash<int, QByteArray> Workspace::roleNames() const {
