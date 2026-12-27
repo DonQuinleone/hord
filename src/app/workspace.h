@@ -10,6 +10,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "app/hosts.h"
+#include "app/panes.h"
 #include "app/session.h"
 #include "app/settings.h"
 
@@ -28,6 +29,10 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(QString projectName READ projectName NOTIFY currentChanged)
   Q_PROPERTY(int projectColour READ projectColour NOTIFY currentChanged)
   Q_PROPERTY(int projectCount READ projectCount NOTIFY currentChanged)
+  // Where each terminal in the window is, as parts of it, and the lines between.
+  Q_PROPERTY(QVariantList panes READ panes NOTIFY currentChanged)
+  Q_PROPERTY(QVariantList dividers READ dividers NOTIFY currentChanged)
+  Q_PROPERTY(int pane READ pane NOTIFY currentChanged)
   Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
 
  public:
@@ -41,6 +46,8 @@ class Workspace : public QAbstractListModel {
     // The terminal that was open here last.
     size_t open = 0;
     bool collapsed = false;
+    // The terminals that are shown together.
+    std::vector<Panes> splits = {};
   };
 
   Workspace(Settings* settings, QObject* parent = nullptr);
@@ -52,7 +59,6 @@ class Workspace : public QAbstractListModel {
 
   const std::vector<Project>& projects() const { return projects_; }
   HostList& hosts() { return hosts_; }
-  // The user's own tools, then the ones found on this computer.
   // The tools in the settings, then the ones found on this computer.
   QList<Tool> tools() const { return ownTools() + found_; }
   QList<Tool> ownTools() const;
@@ -70,6 +76,18 @@ class Workspace : public QAbstractListModel {
   int projectColour() const;
   int projectCount() const { return static_cast<int>(projects_.size()); }
   Q_INVOKABLE static QStringList colourNames();
+
+  QVariantList panes() const;
+  QVariantList dividers() const;
+  int pane() const;
+  Q_INVOKABLE void selectPane(int pane);
+  // Opens a new terminal beside the one in front, or below it.
+  Q_INVOKABLE void split(bool below);
+  Q_INVOKABLE void moveDivider(int divider, double share);
+  Q_INVOKABLE void growPane(double by);
+  // "left", "right", "up" or "down".
+  Q_INVOKABLE void stepPane(const QString& side);
+  Q_INVOKABLE void zoomPane();
 
   Q_INVOKABLE void newShell();
   // Puts the next new terminal in the project of this row.
@@ -125,7 +143,15 @@ class Workspace : public QAbstractListModel {
   void save() const;
   void saveHistory() const;
   void add(Session::Spec spec);
+  // Tells every terminal whether it is in the window, and starts those that are.
+  void show();
+  Panes shownPanes() const;
+  static Panes* splitWith(Project& project, const Session* session);
+  // Returns the one that takes over its room.
+  static Session* leaveSplit(Project& project, const Session* session);
   Session* adopt(Project& project, Session::Spec spec);
+  // The same, ready for a new terminal in the project that is open.
+  Session::Spec named(Session::Spec spec) const;
   void changeRows();
   struct Place {
     size_t project = 0;
@@ -152,6 +178,8 @@ class Workspace : public QAbstractListModel {
   std::vector<Project> projects_;
   size_t project_ = 0;
   int target_ = -1;
+  // Shows only the terminal in front, whatever it was split with.
+  bool zoomed_ = false;
   bool readable_ = true;
   QJsonObject window_;
   QTimer save_;

@@ -124,6 +124,26 @@ A word beside a terminal says what happened while you were elsewhere: Done after
 
 The tmux set uses Ctrl+B as its prefix: c, n, p, w, s, &, comma and the numbers do what tmux users expect, and Ctrl+B [ enters command mode.
 
+## Splits
+
+| Action | macOS | Linux | Vim, in command mode |
+| --- | --- | --- | --- |
+| Split right | Cmd+D | Ctrl+Shift+D | Ctrl+W v |
+| Split down | Cmd+Shift+D | Ctrl+Alt+Shift+D | Ctrl+W s |
+| Go to the split on one side | Ctrl+Cmd+arrow | Ctrl+Alt+arrow | Ctrl+W h, j, k or l |
+| Bigger or smaller split | Ctrl+Cmd+=, Ctrl+Cmd+- | Ctrl+Alt+=, Ctrl+Alt+- | Ctrl+W +, Ctrl+W - |
+| Zoom split | Cmd+Shift+Return | Ctrl+Alt+Shift+Return | Ctrl+W o |
+
+A split opens a new terminal beside the one you are in, or below it, in the same folder. The one that gets your typing has a frame in the project's colour. Click another to go to it, and drag the line between two to resize them.
+
+![Three terminals split in one window](images/splits-dark.png)
+
+Zoom split gives the whole window to one terminal until you press it again or go to another.
+
+Each split is an ordinary terminal in the project list, with its own number. Going to any of them shows them all, and closing one gives its room to the terminal it was split with. A terminal that you move to another project leaves its split. Splits come back when Hord opens if their terminals do.
+
+In the tmux set, Ctrl+B with %, ", an arrow, z and x do what tmux users expect.
+
 ## AI tools
 
 Hord looks for the AI tools that are installed on your computer, and lists them with their logos in the File menu, in Cmd+K and under AI Tools in the settings. Choose there which one New AI terminal (Cmd+Shift+T) opens.

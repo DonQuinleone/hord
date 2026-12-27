@@ -8,14 +8,14 @@ const menus = [
     [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "links…", "command-mode", "-", "macros"]],
     [QT_TR_NOOP("View"), ["search…", "toggle-projects", "compact-projects", "wider-projects", "narrower-projects", "toggle-status-bar", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
     [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "collapse-project", "move-project-up", "move-project-down", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
-    [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "move-up", "move-down", "move-terminal…", "-", "minimise"]],
+    [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "split-right", "split-down", "go-left", "go-right", "go-up", "go-down", "bigger-split", "smaller-split", "zoom-split", "-", "move-up", "move-down", "move-terminal…", "-", "minimise"]],
     [QT_TR_NOOP("Help"), ["guide", "shortcuts"]]
 ];
 
 // What a right click on the project list or the status bar offers.
 const contexts = {
     "project": ["new-shell", "tools", "hosts…", "-", "rename-project…", "colours", "project-folder…", "-", "collapse-project", "move-project-up", "move-project-down", "-", "close-project"],
-    "terminal": ["rename…", "close-terminal", "-", "move-up", "move-down", "move-terminal…", "-", "new-shell", "tools", "hosts…"],
+    "terminal": ["rename…", "close-terminal", "-", "split-right", "split-down", "-", "move-up", "move-down", "move-terminal…", "-", "new-shell", "tools", "hosts…"],
     "list": ["new-project…"],
     "status": ["toggle-status-bar", "edit-status-bar…"]
 };

@@ -177,6 +177,10 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   hold_.setSingleShot(true);
   hold_.setInterval(kLongestHold);
   connect(&hold_, &QTimer::timeout, this, &QQuickItem::update);
+  fit_.setSingleShot(true);
+  connect(&fit_, &QTimer::timeout, this, [this] {
+    if (session_) session_->resize({static_cast<uint16_t>(columns_), static_cast<uint16_t>(lines_), static_cast<uint32_t>(cell_.width()), static_cast<uint32_t>(cell_.height())});
+  });
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
   connect(&blink_, &QTimer::timeout, this, [this] {
@@ -262,10 +266,7 @@ void TerminalView::measure() {
 
   columns_ = std::clamp(int((width() - 2 * kPadding - kBar) / cellWidth_), 2, 2000);
   lines_ = std::clamp(int((height() - 2 * kPadding) / cellHeight_), 1, 1000);
-  if (session_ && width() > 0 && height() > 0) {
-    session_->resize({static_cast<uint16_t>(columns_), static_cast<uint16_t>(lines_),
-                      static_cast<uint32_t>(cell_.width()), static_cast<uint32_t>(cell_.height())});
-  }
+  if (session_ && width() > 0 && height() > 0) fit_.start(0);
   redraw();
 }
 

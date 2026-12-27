@@ -285,7 +285,7 @@ void Session::lookAtProgress() {
   if (terminal_->busy()) {
     if (!busy_.isValid()) busy_.start();
   } else if (busy_.isValid()) {
-    if (busy_.elapsed() > kWorthMentioning && !current_ && spec_.kind != "tool") setState(tr("Done"));
+    if (busy_.elapsed() > kWorthMentioning && !shown_ && spec_.kind != "tool") setState(tr("Done"));
     busy_.invalidate();
   }
 }
@@ -345,7 +345,7 @@ void Session::listen() {
   const GhosttyTerminalBellFn bell = [](GhosttyTerminal, void* self) {
     auto* session = sessionOf(self);
     if (session->spec_.kind == "tool") session->setState(tr("Waiting"));
-    else if (!session->current_) session->setState(tr("Bell"));
+    else if (!session->shown_) session->setState(tr("Bell"));
   };
   const GhosttyTerminalDesktopNotificationFn notify = [](GhosttyTerminal, void* self,
                                                          const GhosttyTerminalDesktopNotification*) {
@@ -394,9 +394,10 @@ void Session::setName(const QString& name) {
   emit changed();
 }
 
-void Session::setCurrent(bool current) {
+void Session::setCurrent(bool current, bool shown) {
   current_ = current;
-  if (current && !ended_ && !waiting()) setState({});
+  shown_ = shown;
+  if (shown && !ended_ && !waiting()) setState({});
 }
 
 bool Session::waiting() const { return state_ == tr("Waiting"); }

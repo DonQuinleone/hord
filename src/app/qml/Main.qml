@@ -43,7 +43,7 @@ Window {
         act(id, row);
     }
     function act(id, row) {
-        if (terminal.run(id))
+        if (terminal?.run(id))
             return;
         if (id.startsWith("macro:"))
             return macros.run(id.slice(6));
@@ -65,6 +65,18 @@ Window {
         case "new-shell": return workspace.newShell();
         case "new-tool": return workspace.openPreferredTool();
         case "close-terminal": return workspace.closeTerminal(row);
+        case "split-right":
+        case "split-down":
+            if (row >= 0)
+                workspace.selectRow(row);
+            return workspace.split(id === "split-down");
+        case "go-left": return workspace.stepPane("left");
+        case "go-right": return workspace.stepPane("right");
+        case "go-up": return workspace.stepPane("up");
+        case "go-down": return workspace.stepPane("down");
+        case "bigger-split": return workspace.growPane(0.05);
+        case "smaller-split": return workspace.growPane(-0.05);
+        case "zoom-split": return workspace.zoomPane();
         case "next-terminal": return workspace.step(1);
         case "previous-terminal": return workspace.step(-1);
         case "next-project": return workspace.stepProject(1);
@@ -127,7 +139,7 @@ Window {
         color: window.settings.glass.panel
     }
     Rectangle {
-        anchors.fill: terminal
+        anchors.fill: area
         color: window.settings.glass.ground
     }
     Macros {
@@ -212,44 +224,53 @@ Window {
         }
     }
 
-    TerminalView {
-        id: terminal
-        objectName: "terminal"
-        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
-        session: window.workspace.current
-        settings: window.settings
-        accent: window.settings.projectColours[window.workspace.projectColour]
-        opacity: searchBox.visible && !window.switcher.choice.endsWith("theme") ? 0.35 : 1
-        focus: true
-        onAction: id => window.run(id)
-        onMessage: text => status.message = text
-        onSessionChanged: status.message = ""
-        Accessible.role: Accessible.Terminal
-        Accessible.name: window.workspace.current?.name ?? ""
+    // The terminal that the keyboard goes to.
+    property TerminalView terminal: null
+    // Terminals keep their views while others come and go.
+    ListModel { id: panes }
+    function showPanes() {
+        const wanted = workspace.panes.length;
+        while (panes.count < wanted)
+            panes.append({});
+        if (panes.count > wanted)
+            panes.remove(wanted, panes.count - wanted);
+        if (terminal === views.itemAt(workspace.pane))
+            return;
+        terminal = views.itemAt(workspace.pane);
+        status.message = "";
+        if (!searchBox.visible)
+            terminal.forceActiveFocus();
     }
-    Rectangle {
-        objectName: "address"
-        visible: terminal.linkAddress
-        // Out of the way of the link.
-        anchors { left: terminal.left; top: terminal.linkIsLow ? terminal.top : undefined; bottom: terminal.linkIsLow ? undefined : terminal.bottom }
-        width: Math.min(Math.ceil(address.implicitWidth + window.unit * 1.2) + 1, terminal.width)
-        height: address.height + window.unit * 0.6
-        color: window.settings.colours.raised
-        border { width: 1; color: window.settings.colours.line }
-        Text {
-            id: address
-            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: window.unit * 0.6 }
-            text: terminal.linkAddress
-            textFormat: Text.PlainText
-            elide: Text.ElideRight
-            color: window.settings.colours.text
-            font.pixelSize: window.unit
+    Component.onCompleted: showPanes()
+    Item {
+        id: area
+        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
+        opacity: searchBox.visible && !window.switcher.choice.endsWith("theme") ? 0.35 : 1
+        Repeater {
+            id: views
+            model: panes
+            TerminalPane {
+                objectName: "terminal"
+                settings: window.settings
+                workspace: window.workspace
+                unit: window.unit
+                onAction: id => window.run(id)
+                onMessage: text => status.message = text
+                onSessionChanged: status.message = ""
+            }
+        }
+        Repeater {
+            model: Math.max(0, panes.count - 1)
+            Divider {
+                settings: window.settings
+                workspace: window.workspace
+            }
         }
     }
     EmptyProject {
         visible: !window.workspace.current && !searchBox.visible
-        anchors.centerIn: terminal
-        width: Math.min(window.unit * 22, terminal.width - window.unit)
+        anchors.centerIn: area
+        width: Math.min(window.unit * 22, area.width - window.unit)
         settings: window.settings
         unit: window.unit
         onChosen: id => window.run(id)
@@ -263,7 +284,7 @@ Window {
         settings: window.settings
         workspace: window.workspace
         unit: window.unit
-        onChosen: terminal.forceActiveFocus()
+        onChosen: window.terminal.forceActiveFocus()
         // macOS runs the menu before this returns, and a choice can remove the
         // row that was clicked, so let the click finish first.
         onMenuWanted: (kind, row, at) => Qt.callLater(window.popup, kind, row, at)
@@ -274,7 +295,7 @@ Window {
         anchors { right: parent.right; bottom: parent.bottom }
         settings: window.settings
         workspace: window.workspace
-        terminal: terminal
+        terminal: window.terminal
         unit: window.unit
         onChosen: id => window.run(id)
         onMenuWanted: at => Qt.callLater(window.popup, "status", -1, at)
@@ -286,7 +307,7 @@ Window {
         settings: window.settings
         switcher: window.switcher
         unit: window.unit
-        onClosed: terminal.forceActiveFocus()
+        onClosed: window.terminal.forceActiveFocus()
         onAnswered: text => {
             switch (window.asked) {
             case "new-project": return window.workspace.newProject(text);
@@ -312,6 +333,7 @@ Window {
     }
     Connections {
         target: window.workspace
+        function onCurrentChanged() { window.showPanes(); }
         function onMessage(text) { status.message = text; }
     }
     Connections {
