@@ -83,6 +83,7 @@ class Terminal {
   uint32_t lastRow(uint32_t row) const;
   GhosttyPointCoordinate cursor() const;
   std::vector<GhosttyPointCoordinate> entered() const;
+  bool echoed(GhosttyPointCoordinate at) const;
   uint32_t endRow(const std::vector<GhosttyPointCoordinate>& marks, size_t command) const;
   void configure();
   void submit();

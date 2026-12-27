@@ -32,6 +32,7 @@ struct Size {
   uint16_t rows = 24;
   uint32_t cellWidth = 8;
   uint32_t cellHeight = 16;
+  bool operator==(const Size&) const = default;
 };
 
 void appendFrame(std::string& out, Frame type, std::string_view body);

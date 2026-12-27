@@ -20,7 +20,7 @@ class Session : public QObject {
   Q_PROPERTY(QString name READ name NOTIFY changed)
   Q_PROPERTY(QString icon READ icon NOTIFY changed)
   Q_PROPERTY(QString state READ state NOTIFY changed)
-  Q_PROPERTY(QString title READ title NOTIFY changed)
+  Q_PROPERTY(QString title READ title NOTIFY titleChanged)
 
  public:
   struct Spec {
@@ -60,6 +60,7 @@ class Session : public QObject {
 
  signals:
   void changed();
+  void titleChanged();
   void updated();
   void replaced();
   void clipboard(const QString& text);
@@ -74,8 +75,11 @@ class Session : public QObject {
   void receive();
   void handle(hord::Frame type, std::string_view body);
   void listen();
+  void connected();
   void sendSettings();
+  void askForSize();
   bool waiting() const;
+  void lookAtProgress();
   void setState(const QString& state);
   void finish();
 
@@ -86,6 +90,9 @@ class Session : public QObject {
   hord::FrameReader reader_;
   std::unique_ptr<hord::Terminal> terminal_;
   hord::Size size_;
+  hord::Size asked_;
+  std::string colours_;
+  QTimer look_;
   QString state_;
   QElapsedTimer busy_;
   int attempts_ = 0;
@@ -93,6 +100,8 @@ class Session : public QObject {
   bool started_ = false;
   bool mayLaunch_ = false;
   bool sized_ = false;
+  bool asking_ = false;
+  bool waitingForSize_ = false;
   bool ended_ = false;
   bool closing_ = false;
   bool current_ = false;

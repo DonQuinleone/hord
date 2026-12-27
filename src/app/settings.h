@@ -5,6 +5,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QQuickTextDocument>
+#include <QTimer>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
@@ -28,7 +29,7 @@ class Settings : public QObject {
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
   Q_PROPERTY(QStringList inventories READ inventories NOTIFY changed)
   Q_PROPERTY(QVariantList ownTools READ ownTools NOTIFY changed)
-  Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY changed)
+  Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY keysChanged)
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QStringList credits READ credits CONSTANT)
   Q_PROPERTY(QVariantMap colours READ colours NOTIFY changed)
@@ -36,6 +37,7 @@ class Settings : public QObject {
 
  public:
   explicit Settings(QObject* parent = nullptr);
+  ~Settings() override;
 
   static QString directory();
   static QString version() { return HORD_VERSION; }
@@ -112,15 +114,21 @@ class Settings : public QObject {
 
  signals:
   void changed();
+  void keysChanged();
   void problem(const QString& text);
 
  private:
   QJsonValue value(const QString& key, const QJsonValue& fallback) const;
   void set(const QString& key, const QJsonValue& value);
+  void loadKeys();
+  void save();
   void setKeys(const QString& action, const QList<int>& sequence);
 
   QJsonObject values_;
   QString preview_;
+  // Changes that have yet to be saved.
+  QJsonObject pending_;
   bool readable_ = true;
+  QTimer save_;
   Keymap keymap_;
 };

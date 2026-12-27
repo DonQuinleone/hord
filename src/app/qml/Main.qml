@@ -20,11 +20,10 @@ Window {
 
     // A menu can be used while another window or a text field has the focus.
     function choose(id, row) {
-        for (const other of [settingsWindow, guideWindow, aboutWindow]) {
-            if (other.active && id === "close-terminal")
-                return other.close();
-        }
-        const field = [window, settingsWindow, guideWindow, aboutWindow].find(w => w.active)?.activeFocusItem;
+        const other = others.find(w => w.item?.active)?.item;
+        if (other && id === "close-terminal")
+            return other.close();
+        const field = (other ?? window).activeFocusItem;
         if (field && field !== terminal && typeof field[id] === "function")
             return field[id]();
         if (searchBox.visible)
@@ -71,13 +70,13 @@ Window {
         case "smaller": settings.fontSize -= 2; return;
         case "normal-size": return settings.resetFontSize();
         case "refresh-hosts": return workspace.refreshHosts();
-        case "settings": return settingsWindow.open(settingsWindow.section === 2 ? 0 : settingsWindow.section);
+        case "settings": return settingsWindow.open(window.section);
         case "shortcuts": return settingsWindow.open(2);
         case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
         case "guide": return guideWindow.open();
         case "about": return aboutWindow.open();
         case "full-screen": return visibility === Window.FullScreen ? showNormal() : showFullScreen();
-        case "minimise": return ([settingsWindow, guideWindow, aboutWindow].find(w => w.active) ?? window).showMinimized();
+        case "minimise": return (others.find(w => w.item?.active)?.item ?? window).showMinimized();
         case "quit": return Qt.quit();
         }
     }
@@ -109,27 +108,50 @@ Window {
         onReadyChanged: bar = macMenus.createObject(window, { settings: window.settings, workspace: window.workspace })
         onBarChanged: bar?.chosen.connect(window.choose)
     }
-    SettingsWindow {
+    // The other windows exist only while they are open, so that a change of
+    // text size does not lay out windows nobody can see.
+    component Other: Loader {
+        id: other
+        active: false
+        function open(at) {
+            active = true;
+            item.open(at);
+        }
+        readonly property Connections closing: Connections {
+            target: other.item
+            function onClosing() { Qt.callLater(() => other.active = false); }
+        }
+    }
+    readonly property list<Other> others: [settingsWindow, guideWindow, aboutWindow]
+    property int section
+    Other {
         id: settingsWindow
-        objectName: "settings"
-        settings: window.settings
-        workspace: window.workspace
-        switcher: window.switcher
-        unit: window.unit
-        onFileWanted: window.run("settings-file")
+        sourceComponent: SettingsWindow {
+            objectName: "settings"
+            settings: window.settings
+            workspace: window.workspace
+            switcher: window.switcher
+            unit: window.unit
+            onSectionChanged: if (section !== 2) window.section = section
+            onFileWanted: window.run("settings-file")
+        }
     }
-    GuideWindow {
+    Other {
         id: guideWindow
-        objectName: "guide"
-        settings: window.settings
-        unit: window.unit
-        text: window.guide
+        sourceComponent: GuideWindow {
+            objectName: "guide"
+            settings: window.settings
+            unit: window.unit
+            text: window.guide
+        }
     }
-    AboutWindow {
+    Other {
         id: aboutWindow
-        objectName: "about"
-        settings: window.settings
-        unit: window.unit
+        sourceComponent: AboutWindow {
+            objectName: "about"
+            settings: window.settings
+            unit: window.unit
+        }
     }
 
     TerminalView {

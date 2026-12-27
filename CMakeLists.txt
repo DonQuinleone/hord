@@ -33,6 +33,7 @@ qt_add_qml_module(hord-app
   URI Hord
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hord
   SOURCES
+    src/app/glyphs.cpp src/app/glyphs.h
     src/app/hosts.cpp src/app/hosts.h
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
@@ -61,6 +62,7 @@ qt_add_qml_module(hord-app
     src/app/qml/menus.js
 )
 qt_add_resources(hord-app icon PREFIX / BASE packaging FILES packaging/icon.png)
+qt_add_resources(hord-app shaders PREFIX / BASE src/app FILES src/app/shaders/quads.vert.qsb src/app/shaders/quads.frag.qsb)
 qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
 qt_add_resources(hord-app themes PREFIX / BASE src/app/themes FILES src/app/themes/themes.json)
 qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps

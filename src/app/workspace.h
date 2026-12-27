@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <QAbstractListModel>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 #include "app/hosts.h"
@@ -114,9 +115,11 @@ class Workspace : public QAbstractListModel {
   HostList hosts_;
   QList<Tool> found_;
   QStringList inventories_;
+  QJsonArray ownTools_;
   std::vector<Project> projects_;
   size_t project_ = 0;
   size_t session_ = 0;
   int target_ = -1;
   bool readable_ = true;
+  QTimer save_;
 };
