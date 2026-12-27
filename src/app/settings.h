@@ -29,7 +29,6 @@ class Settings : public QObject {
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
-  Q_PROPERTY(QVariantList ownTools READ ownTools NOTIFY changed)
   Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY keysChanged)
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QStringList credits READ credits CONSTANT)
@@ -104,7 +103,6 @@ class Settings : public QObject {
   // The AI tool to open first.
   QString tool() const { return value("tool", "").toString(); }
   void setTool(const QString& name) { set("tool", name); }
-  QVariantList ownTools() const { return tools().toVariantList(); }
 
   // These return what is wrong, or nothing.
   QString addHostSource(const HostSource& source);

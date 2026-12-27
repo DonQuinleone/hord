@@ -105,7 +105,12 @@ The tmux set uses Ctrl+B as its prefix: c, n, p, w, s, &, comma and the numbers 
 
 ## AI tools
 
-Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu and in Cmd+K when they are installed. Add any other under AI Tools in the settings, and choose there which one New AI terminal opens.
+Hord looks for the AI tools that are installed on your computer, and lists them with their logos in the File menu, in Cmd+K and under AI Tools in the settings. Choose there which one New AI terminal (Cmd+Shift+T) opens.
+
+It knows Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot, Cursor, Amp, Grok, Junie, Kiro, Mistral Vibe, Qwen Code, Kimi, Kilo Code, Cline, Goose, OpenHands, Pi, CodeBuddy, Aider, Crush, Droid and Auggie. Add any other with the command that starts it, or add one of these again with your own options, such as `claude --resume`.
+
+![AI Tools settings on macOS](images/tools-macos.png)
+
 
 ![An AI tool waiting for an answer](images/tool-dark.png)
 

@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "app/hosts.h"
+#include "app/logos.h"
 #include "app/keymap.h"
 #include "app/preferences.h"
 #include "app/settings.h"
@@ -265,6 +266,15 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_COMPARE(app.workspace.hosts().all().value(0), (RemoteHost{"web2.example.com", "Ansible · webservers", "web2.example.com", {"Ansible · webservers", "Ansible ~"}}));
 
     QTRY_COMPARE(app.workspace.tools().size(), 1);
+    QVERIFY(app.settings.addTool("Resume", "~/bin/claude --resume").isEmpty());
+    QCOMPARE(app.workspace.tools()[0].icon, "claude");
+    app.settings.removeTool(0);
+    const auto logos = QDir(":/logos").entryList();
+    QVERIFY(logos.contains("claude.svg"));
+    for (const auto& logo : logos) {
+      const auto shapes = Logos::shapes(logo.chopped(4)).size();
+      QVERIFY2(shapes >= 1 && shapes <= 3, qPrintable(logo));
+    }
     app.find("claude");
     app.key(Qt::Key_Return);
     QCOMPARE(app.workspace.current()->icon(), "claude");
@@ -1032,6 +1042,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
     writeFile(bin + "ssh", "#!/bin/bash\nexport PS1='\\[\\e[32m\\]root@web1\\[\\e[0m\\]:\\[\\e[34m\\]~\\[\\e[0m\\]# '; exec bash --norc --noprofile\n", true);
     writeFile(bin + "uptime", "#!/bin/sh\necho ' 09:14:02 up 41 days,  load average: 0.31'\n", true);
     writeFile(bin + "systemctl", "#!/bin/sh\necho active\n", true);
+    for (const auto* tool : {"opencode", "copilot", "cursor-agent", "amp", "cline", "aider"}) writeFile(bin + tool, "#!/bin/sh\nread -r line\n", true);
     writeFile(bin + "journalctl",
               "#!/bin/sh\nprintf '09:02:11 nginx[812]: \\033[33mupstream timed out\\033[0m\\n09:02:11 nginx[812]: \\033[31m502 GET /api/health"
               "\\033[0m\\n09:03:40 nginx[812]: signal process started\\n09:03:41 systemd[1]: Reloaded nginx.service\\n09:12:55 nginx[812]: 200 GET "

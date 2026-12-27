@@ -1,5 +1,6 @@
 #import <AppKit/AppKit.h>
 
+#include "app/logos.h"
 #include "app/preferences.h"
 #include "app/settings.h"
 
@@ -11,7 +12,16 @@ static NSString* text(const char* source) { return Preferences::tr(source).toNSS
 
 static NSString* plain(double number) { return [NSNumberFormatter localizedStringFromNumber:@(number) numberStyle:NSNumberFormatterDecimalStyle]; }
 
-static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString* value, bool wraps = false) {
+static NSImage* logo(const QString& icon) {
+  if (icon.isEmpty()) return nil;
+  const auto file = Logos::file(icon);
+  NSImage* image = file.isEmpty() ? [NSImage imageWithSystemSymbolName:@"diamond" accessibilityDescription:nil] : [[NSImage alloc] initWithData:file.toNSData()];
+  image.size = NSMakeSize(16, 16);
+  [image setTemplate:YES];
+  return image;
+}
+
+static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString* value, bool wraps = false, NSImage* image = nil) {
   NSTableCellView* view = [table makeViewWithIdentifier:column.identifier owner:nil];
   if (!view) {
     view = [NSTableCellView new];
@@ -23,14 +33,26 @@ static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:label];
     view.textField = label;
+    if (image) {
+      NSImageView* picture = [NSImageView new];
+      picture.translatesAutoresizingMaskIntoConstraints = NO;
+      [view addSubview:picture];
+      view.imageView = picture;
+      [NSLayoutConstraint activateConstraints:@[
+        [picture.leadingAnchor constraintEqualToAnchor:view.leadingAnchor],
+        [picture.centerYAnchor constraintEqualToAnchor:view.centerYAnchor],
+        [picture.widthAnchor constraintEqualToConstant:16],
+      ]];
+    }
     [NSLayoutConstraint activateConstraints:@[
-      [label.leadingAnchor constraintEqualToAnchor:view.leadingAnchor],
+      [label.leadingAnchor constraintEqualToAnchor:view.leadingAnchor constant:image ? 24 : 0],
       [label.trailingAnchor constraintLessThanOrEqualToAnchor:view.trailingAnchor],
       [label.centerYAnchor constraintEqualToAnchor:view.centerYAnchor],
       [label.topAnchor constraintGreaterThanOrEqualToAnchor:view.topAnchor constant:wraps ? 4 : 0],
     ]];
   }
   view.textField.stringValue = value;
+  view.imageView.image = image;
   return view;
 }
 
@@ -270,7 +292,7 @@ static int qtModifiers(NSEvent* event) {
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)table { return _rows.size(); }
 - (NSView*)tableView:(NSTableView*)table viewForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
   const bool detail = [column.identifier isEqualToString:@"detail"];
-  NSTableCellView* view = cell(table, column, (detail ? _rows[row].detail : _rows[row].name).toNSString(), detail);
+  NSTableCellView* view = cell(table, column, (detail ? _rows[row].detail : _rows[row].name).toNSString(), detail, detail ? nil : logo(_rows[row].icon));
   if (detail) view.textField.textColor = NSColor.secondaryLabelColor;
   return view;
 }
@@ -655,6 +677,7 @@ static int qtModifiers(NSEvent* event) {
         for (const auto& option : item.options()) {
           [choice addItemWithTitle:option.label.toNSString()];
           choice.lastItem.representedObject = option.value.toNSString();
+          choice.lastItem.image = logo(option.icon);
         }
         choice.enabled = choice.numberOfItems > 0;
         [choice selectItemAtIndex:[choice indexOfItemWithRepresentedObject:value.toString().toNSString()]];

@@ -21,9 +21,11 @@ class Preferences : public QObject {
  public:
   struct Option {
     QString value, label;
+    QString icon = {};
   };
   struct Row {
     QString name, detail;
+    QString icon = {};
   };
   struct Field {
     QString title;

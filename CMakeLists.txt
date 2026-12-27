@@ -43,6 +43,7 @@ qt_add_qml_module(hord-app
     src/app/hosts.cpp src/app/hosts.h
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
+    src/app/logos.cpp src/app/logos.h
     src/app/preferences.cpp src/app/preferences.h
     src/app/session.cpp src/app/session.h
     src/app/settings.cpp src/app/settings.h
@@ -75,6 +76,8 @@ qt_add_resources(hord-app shaders PREFIX / BASE src/app FILES src/app/shaders/qu
 qt_add_resources(hord-app shell PREFIX /shell BASE src/shell FILES src/shell/hord.bash src/shell/zshenv src/shell/hord.fish)
 qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
 qt_add_resources(hord-app themes PREFIX / BASE src/app/themes FILES src/app/themes/themes.json)
+file(GLOB logos CONFIGURE_DEPENDS src/app/logos/*.svg)
+qt_add_resources(hord-app logos PREFIX /logos BASE src/app/logos FILES ${logos})
 qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps
   FILES src/app/keymaps/standard.json src/app/keymaps/vim.json src/app/keymaps/emacs.json src/app/keymaps/tmux.json)
 target_include_directories(hord-app PUBLIC src src/app)
