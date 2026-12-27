@@ -188,6 +188,11 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Switch,
             .get = [=] { return settings->markCommands(); },
             .set = [=](const QVariant& value) { settings->setMarkCommands(value.toBool()); }},
+           {.id = "newest-first",
+            .title = tr("Show the newest command at the top"),
+            .kind = Switch,
+            .get = [=] { return settings->newestFirst(); },
+            .set = [=](const QVariant& value) { settings->setNewestFirst(value.toBool()); }},
 #ifdef Q_OS_MACOS
            {.id = "option-as-alt",
             .title = tr("Option key as Alt"),

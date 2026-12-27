@@ -463,6 +463,47 @@ void showsPngImages() {
 
 }  // namespace
 
+std::string order(const Terminal& terminal) {
+  std::string result;
+  for (const auto& rows : terminal.newestFirst()) result += std::to_string(rows.from) + "-" + std::to_string(rows.to) + " ";
+  return result;
+}
+
+void ordersTheNewestFirst() {
+  Terminal terminal(80, 12);
+  feed(terminal, "Welcome\r\n");
+  EXPECT_EQ(order(terminal), "0-2 ");
+  session(terminal);
+  EXPECT_EQ(order(terminal), "9-10 8-9 3-8 1-3 0-1 ");
+  // A command that is still running has no prompt above it.
+  type(terminal, "make");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\ncompiling\r\n");
+  EXPECT_EQ(order(terminal), "9-12 8-9 3-8 1-3 0-1 ");
+  feed(terminal, "done\r\nroot@web:~# ");
+  EXPECT_EQ(order(terminal), "12-13 9-12 8-9 3-8 1-3 0-1 ");
+}
+
+void ordersAClearedScreen() {
+  Terminal terminal(80, 6);
+  const auto prompt = marked("$ ");
+  feed(terminal, prompt);
+  run(terminal, "true", "", prompt);
+  run(terminal, "seq 8", "1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n8\r\n", prompt);
+  EXPECT_EQ(order(terminal), "10-11 1-10 0-1 ");
+  // What Ctrl+L cleared is below the blank rows.
+  feed(terminal, "\x1b[H\x1b[2J" + prompt);
+  auto rows = terminal.newestFirst();
+  EXPECT_EQ(rows[0].to - rows[0].from, 1u);
+  EXPECT_EQ(rows[1].to - rows[1].from, 5u);
+  EXPECT_EQ(rows[1].from, rows[0].to);
+  run(terminal, "id", "uid=0\r\n", prompt);
+  rows = terminal.newestFirst();
+  EXPECT_EQ(rows[1].to - rows[1].from, 2u);
+  EXPECT_EQ(rows[2].to - rows[2].from, 3u);
+  EXPECT_EQ(rows[1].from, rows[2].from - 3);
+}
+
 int main() {
   hord::installPngDecoder();
   imagesSurviveRestoring();
@@ -490,4 +531,6 @@ int main() {
   survivesClearingWhileTyping();
   restoresFromSnapshot();
   carriesOnBelowSavedOutput();
+  ordersTheNewestFirst();
+  ordersAClearedScreen();
 }

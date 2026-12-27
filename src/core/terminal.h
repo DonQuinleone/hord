@@ -37,6 +37,11 @@ struct Command {
   std::optional<int32_t> status;
 };
 
+// From one row up to another.
+struct Rows {
+  uint32_t from, to;
+};
+
 struct Colours {
   GhosttyColorRgb background{}, foreground{}, cursor{};
   std::array<GhosttyColorRgb, 16> palette{};
@@ -76,6 +81,10 @@ class Terminal {
   // Whether the last command has yet to return to its prompt.
   bool busy() const;
   std::string output(size_t command, bool includeCommand = false) const;
+  // Every row in use, as the prompt and then each command with its output,
+  // from the newest to the oldest. The last ones are taken together once the
+  // others have enough rows.
+  std::vector<Rows> newestFirst(uint32_t enough = UINT32_MAX) const;
 
   std::string selectedText() const;
 
@@ -84,15 +93,22 @@ class Terminal {
 
   GhosttyTerminal handle() const { return terminal_; }
 
+  struct TrackedDeleter {
+    void operator()(GhosttyTrackedGridRef ref) const { ghostty_tracked_grid_ref_free(ref); }
+  };
+  // A place that moves with the text it is in.
+  using Tracked = std::unique_ptr<std::remove_pointer_t<GhosttyTrackedGridRef>, TrackedDeleter>;
+  Tracked track(GhosttyPointTag tag, uint16_t x, uint32_t y) const;
+  std::optional<GhosttyPointCoordinate> position(const Tracked& mark) const;
+
+  // The first row in the window of a view with the newest at the top, once it
+  // was scrolled.
+  Tracked held;
+
   // For the terminal's callbacks, whose user data is the Terminal itself.
   void* owner = nullptr;
 
  private:
-  struct TrackedDeleter {
-    void operator()(GhosttyTrackedGridRef ref) const { ghostty_tracked_grid_ref_free(ref); }
-  };
-  using Tracked = std::unique_ptr<std::remove_pointer_t<GhosttyTrackedGridRef>, TrackedDeleter>;
-
   struct Entry {
     // Nested means typed while a command that the shell marked was running,
     // for example in an SSH session.
@@ -110,9 +126,7 @@ class Terminal {
     GhosttyPointCoordinate output;
   };
 
-  Tracked track(GhosttyPointTag tag, uint16_t x, uint32_t y) const;
   Tracked trackCursor() const;
-  std::optional<GhosttyPointCoordinate> position(const Tracked& mark) const;
   std::string text(GhosttyPointCoordinate from, GhosttyPointCoordinate to) const;
   std::string text(const GhosttySelection& selection) const;
   std::string typedText(const Place& place) const;
@@ -128,7 +142,9 @@ class Terminal {
   bool shows(const Entry& entry, GhosttyPointCoordinate at) const;
   bool atPromptLike(GhosttyPointCoordinate typed) const;
   uint32_t rowsAbove(const std::vector<Place>& places) const;
-  std::vector<Place> places() const;
+  std::vector<Place> places(uint32_t enough = UINT32_MAX) const;
+  // One past the last row that is not blank or has the cursor.
+  uint32_t used() const;
   // The newest entry that is a command.
   std::optional<GhosttyPointCoordinate> newest() const;
   // Just past the output.

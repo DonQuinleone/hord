@@ -127,6 +127,108 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
         "opens": "terminals", "holdToQuit": false, "holdToClose": false})");
   }
 
+  void putsTheNewestAtTheTop() {
+    const auto bin = home_.path() + "/bin/";
+    const auto line = [](const QByteArray& colour, const QByteArray& text) { return "printf '\\033[48;2;" + colour + "m" + text + "\\033[K\\033[m\\n'\n"; };
+    const QByteArray start = "#!/bin/sh\n", red = line("255;0;0", "red"), green = line("0;255;0", "green"), blue = line("0;0;255", "blue");
+    writeFile(bin + "two", start + green + blue, true);
+    // A red square of three rows.
+    writeFile(bin + "image", start + "printf '\\033_Ga=T,f=24,s=1,v=1,c=20,r=3;/wAA\\033\\\\\\n'\n", true);
+    writeFile(bin + "long", start + green + "seq 100\n" + red, true);
+    writeFile(bin + "hold", start + green + "seq 100\n" + red + "read -r line\n", true);
+    App app;
+    app.settings.setNewestFirst(true);
+    QTRY_VERIFY(app.atPrompt());
+    const auto lines = [&] {
+      uint16_t rows = 0;
+      ghostty_terminal_get(app.terminal()->handle(), GHOSTTY_TERMINAL_DATA_ROWS, &rows);
+      return int(rows);
+    };
+    const auto caret = [&] {
+      QInputMethodQueryEvent query(Qt::ImCursorRectangle);
+      QCoreApplication::sendEvent(app.view, &query);
+      return query.value(Qt::ImCursorRectangle).toRectF();
+    };
+    const auto cell = caret().size();
+    const auto at = [&](int column, int line) {
+      return app.view->mapToScene({16 + (column + 0.5) * cell.width(), 8 + (line + 0.5) * cell.height()}).toPoint();
+    };
+    // The colour that each line has to the right of any text.
+    const auto look = [&] {
+      const auto picture = app.window->grabWindow();
+      QString result;
+      for (int line = 0; line < lines(); ++line) {
+        const auto colour = picture.pixelColor(at(15, line) * picture.devicePixelRatio());
+        result += colour.red() > 200 && colour.green() < 90 ? 'r' : colour.green() > 200 && colour.red() < 90 ? 'g' : colour.blue() > 200 && colour.red() < 90 ? 'b' : '.';
+      }
+      return result;
+    };
+    const auto shows = [&](const QString& top) { return look() == top.leftJustified(lines(), '.'); };
+    const auto cursorLine = [&] { return qRound((caret().y() - 8) / cell.height()); };
+
+    app.run("image");
+    app.run("two");
+    QTRY_VERIFY2(shows("..gb.rrr"), qPrintable(look()));
+    QCOMPARE(cursorLine(), 0);
+
+    // The arrows go the way they point.
+    app.key(Qt::Key_Down, kMod);
+    QCOMPARE(app.view->first(), 1);
+    app.key(Qt::Key_Down, kMod);
+    QCOMPARE(app.view->first(), 0);
+    app.key(Qt::Key_Up, kMod);
+    QCOMPARE(app.view->first(), 1);
+    app.key(Qt::Key_C, kMod);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "green\nblue");
+    app.key(Qt::Key_Escape);
+
+    // Dragging stays within a command, whatever is next to it.
+    QTest::mousePress(app.window, Qt::LeftButton, {}, at(1, 3));
+    QTest::mouseMove(app.window, at(2, 0));
+    QTest::mouseRelease(app.window, Qt::LeftButton, {}, at(2, 0));
+    QCOMPARE(QString::fromStdString(app.terminal()->selectedText()), "far> two\ngreen\nbl");
+    QTest::mouseDClick(app.window, Qt::LeftButton, {}, at(1, 2));
+    QCOMPARE(QString::fromStdString(app.terminal()->selectedText()), "green");
+
+    // Older commands are further down.
+    app.run("long");
+    QTRY_VERIFY2(shows("..g"), qPrintable(look()));
+    QVERIFY(!app.view->scrolledBack());
+    app.key(Qt::Key_End, Qt::ShiftModifier);
+    QTRY_VERIFY2(look().endsWith("r.gb.rrr"), qPrintable(look()));
+    QVERIFY(app.view->scrolledBack());
+    // New output does not move what is being read.
+    app.workspace.current()->send("two\r");
+    QTRY_COMPARE(app.terminal()->commandCount(), size_t(4));
+    QTRY_VERIFY(!app.terminal()->busy());
+    QTRY_VERIFY2(look().endsWith("r.gb.rrr"), qPrintable(look()));
+    app.view->run("page-up");
+    app.key(Qt::Key_Home, Qt::ShiftModifier);
+    QTRY_VERIFY2(shows("..gb.g"), qPrintable(look()));
+    QVERIFY(!app.view->scrolledBack());
+
+    // A command that is still running shows its end.
+    app.workspace.current()->send("hold\r");
+    QTRY_VERIFY2(look().endsWith("r."), qPrintable(look()));
+    QCOMPARE(cursorLine(), lines() - 1);
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY2(shows("..g"), qPrintable(look()));
+    QCOMPARE(cursorLine(), 0);
+
+    app.workspace.current()->send("printf '\\033[H\\033[2J'\r");
+    QTRY_VERIFY2(shows(""), qPrintable(look()));
+    app.run("two");
+    QTRY_VERIFY2(shows("..gb"), qPrintable(look()));
+
+    // Full-screen programs look as they always do.
+    app.workspace.current()->send("printf '\\033[?1049h\\033[H'; image; read -r line; printf '\\033[?1049l'\r");
+    QTRY_VERIFY2(shows("rrr"), qPrintable(look()));
+    app.key(Qt::Key_Return);
+    QTRY_COMPARE(cursorLine(), 0);
+    app.settings.setNewestFirst(false);
+    QTRY_VERIFY(cursorLine() > 0);
+  }
+
   // Each shell has a prompt of two lines, and runs both here and at the far end
   // of an SSH connection.
   void marksCommandsInRealShells() {
@@ -1262,6 +1364,11 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.type("web");
       app.shot("2-search-" + theme);
       app.key(Qt::Key_Escape);
+      app.settings.setNewestFirst(true);
+      app.view->showCommand(1);
+      app.shot("17-newest-" + theme);
+      app.settings.setNewestFirst(false);
+      app.view->showCommand(1);
       app.settings.setShowProjects(false);
       app.key(Qt::Key_J, kMod);
       app.shot("3-commands-" + theme);

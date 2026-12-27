@@ -30,6 +30,14 @@ Pasting text that would run at once asks first, unless the shell can tell a past
 
 Cmd+J lists every command with the length of its output. Type to filter, and press Return to go to one.
 
+### Newest command at the top
+
+"Show the newest command at the top" under Terminal in the settings turns the window round. The prompt is on the first line, the last command and its output come next, and older commands follow. Output still reads from top to bottom.
+
+![The prompt on the first line, with the newest command below it](images/newest-dark.png)
+
+The shortcuts go the way they point: Cmd+Down goes to the command below, which is an older one. While a command is running, the window shows the end of its output. Full-screen programs look as usual.
+
 ### How Hord knows where output ends
 
 bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. "Mark commands" under Terminal in the settings turns this off.
@@ -284,6 +292,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `markedHosts` takes what follows `ssh`, or the name of a group or source as Hord shows it.
 - `statusParts` can hold `terminal`, `branch`, `folder`, `host`, `result`, `time`, `hints`, `space` and commands. `every` is in seconds.
 - `showStatusBar` can be `false`.
+- `newestFirst` can be `true`.
 - `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
 - `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 
