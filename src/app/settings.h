@@ -9,6 +9,7 @@
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
+#include "app/hosts.h"
 #include "app/keymap.h"
 #include "app/theme.h"
 
@@ -28,7 +29,6 @@ class Settings : public QObject {
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
-  Q_PROPERTY(QStringList inventories READ inventories NOTIFY changed)
   Q_PROPERTY(QVariantList ownTools READ ownTools NOTIFY changed)
   Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY keysChanged)
   Q_PROPERTY(QString version READ version CONSTANT)
@@ -83,9 +83,11 @@ class Settings : public QObject {
   void setHoldToClose(bool hold) { set("holdToClose", hold); }
   bool markCommands() const { return value("markCommands", true).toBool(); }
   void setMarkCommands(bool mark) { set("markCommands", mark); }
-  // The SSH hosts whose shells are asked to mark commands too.
+  // The hosts whose shells are asked to mark commands too: what follows "ssh",
+  // or the name of a group or source.
   QStringList markedHosts() const;
   void setHostMarked(const QString& host, bool marked);
+  bool marks(const QString& host, const QStringList& groups) const;
   bool showProjects() const { return value("showProjects", true).toBool(); }
   void setShowProjects(bool show) { set("showProjects", show); }
   bool compactProjects() const { return value("compactProjects", false).toBool(); }
@@ -97,9 +99,7 @@ class Settings : public QObject {
   Q_INVOKABLE void stepProjectWidth(int by);
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
-  // Inventories as written in the settings, and as full paths.
-  QStringList inventories() const;
-  QStringList ansible() const;
+  QList<HostSource> hostSources() const;
   QJsonArray tools() const;
   // The AI tool to open first.
   QString tool() const { return value("tool", "").toString(); }
@@ -107,8 +107,8 @@ class Settings : public QObject {
   QVariantList ownTools() const { return tools().toVariantList(); }
 
   // These return what is wrong, or nothing.
-  Q_INVOKABLE QString addInventory(const QString& path);
-  Q_INVOKABLE void removeInventory(int index);
+  QString addHostSource(const HostSource& source);
+  void removeHostSource(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
   Q_INVOKABLE void removeTool(int index);
   QString addStartProject(const QString& name, const QString& folder);
@@ -145,6 +145,7 @@ class Settings : public QObject {
  private:
   QJsonValue value(const QString& key, const QJsonValue& fallback) const;
   void set(const QString& key, const QJsonValue& value);
+  void setHostSources(const QList<HostSource>& sources);
   void loadKeys();
   void save();
   void setKeys(const QString& action, const QList<int>& sequence);

@@ -31,6 +31,7 @@ class Session : public QObject {
     QString icon = "shell";
     QString command;  // the SSH arguments, or the tool's command line
     QString folder;
+    QStringList groups = {};  // what the host belongs to
   };
 
   static QString runDirectory();

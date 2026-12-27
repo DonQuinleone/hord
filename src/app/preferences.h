@@ -30,6 +30,11 @@ class Preferences : public QObject {
     // Asks for a file or folder instead of text.
     bool path = false;
   };
+  // One kind of row that can be added to a list.
+  struct Way {
+    QString id, title;
+    QList<Field> fields = {};
+  };
   enum Kind {
     Switch,
     Choice,     // one of a few options
@@ -51,6 +56,9 @@ class Preferences : public QObject {
     double least = 0, most = 0, step = 1;
     std::function<QList<Row>()> rows = {};
     QList<Field> fields = {};
+    // A list with several kinds of row asks which first, and passes its id as
+    // the first value. A list with options adds one of those instead.
+    std::function<QList<Way>()> ways = {};
     // Returns what is wrong, or nothing.
     std::function<QString(const QStringList&)> add = {};
     std::function<void(int)> remove = {};
@@ -79,6 +87,7 @@ class Preferences : public QObject {
   Q_INVOKABLE void set(const QString& id, const QVariant& value);
   Q_INVOKABLE QVariantList options(const QString& id) const;
   Q_INVOKABLE QVariantList rows(const QString& id) const;
+  Q_INVOKABLE QVariantList ways(const QString& id) const;
   Q_INVOKABLE QString add(const QString& id, const QStringList& values);
   Q_INVOKABLE void remove(const QString& id, int row);
   Q_INVOKABLE bool applies(const QString& id) const;

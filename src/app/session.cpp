@@ -151,7 +151,7 @@ QStringList Session::arguments(QProcessEnvironment& environment) const {
   // The login shell sets up PATH and the SSH agent, which an app started from
   // the desktop does not have.
   const auto command = spec_.kind != "ssh"                                 ? spec_.command
-                       : settings_->markedHosts().contains(spec_.command) ? "ssh -t " + spec_.command + " " + markedRemoteShell()
+                       : settings_->marks(spec_.command, spec_.groups) ? "ssh -t " + spec_.command + " " + markedRemoteShell()
                                                                           : "ssh " + spec_.command;
   return {shell, "-l", "-i", "-c", "exec " + command};
 }

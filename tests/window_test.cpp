@@ -242,6 +242,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     writeFile(home_.path() + "/wait", {});
     QDir().mkpath(home_.path() + "/.ssh");
     writeFile(home_.path() + "/.ssh/config", "Host web1 web2\n  User root\nHost staging-web\nHost *.example.com !bad\n");
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "opens": "terminals", "hosts": [{"from": "ansible", "path": "~"}, {"from": "ssh-config"}]})");
     App app;
     QTRY_VERIFY(app.atPrompt());
     app.find("web");
@@ -261,7 +262,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.workspace.current()->name(), "web1");
     app.run("hostname >/dev/null; echo ok");
     QCOMPARE(app.terminal()->output(0), "ok");
-    QTRY_COMPARE(app.workspace.hosts().all().value(0), (RemoteHost{"web2.example.com", "Ansible · webservers", "web2.example.com"}));
+    QTRY_COMPARE(app.workspace.hosts().all().value(0), (RemoteHost{"web2.example.com", "Ansible · webservers", "web2.example.com", {"Ansible · webservers", "Ansible ~"}}));
 
     QTRY_COMPARE(app.workspace.tools().size(), 1);
     app.find("claude");
@@ -786,17 +787,29 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
 
     // Hosts: the inventory set up for the test is read, and another can be added.
     open("hosts");
-    QTRY_COMPARE(app.workspace.inventoryStatus(), QStringList("2 hosts"));
-    press(Qt::Key_Tab);
-    press(Qt::Key_Tab);
+    QTRY_COMPARE(app.workspace.hostStatus(), QStringList("2 hosts"));
+    const auto tab = [&](int times) {
+      for (int i = 0; i < times; ++i) press(Qt::Key_Tab);
+    };
+    tab(7);
+    press(Qt::Key_Return);
     type("/nowhere");
     press(Qt::Key_Return);
-    QCOMPARE(app.settings.inventories().size(), 1);
+    QCOMPARE(app.settings.hostSources().size(), 1);
     press(Qt::Key_A, Qt::ControlModifier);
     type(home_.path());
     press(Qt::Key_Return);
-    QCOMPARE(app.settings.inventories().size(), 2);
-    QTRY_COMPARE(app.workspace.inventoryStatus(), QStringList({"2 hosts", "2 hosts"}));
+    QCOMPARE(app.settings.hostSources().size(), 2);
+    QTRY_COMPARE(app.workspace.hostStatus(), QStringList({"2 hosts", "2 hosts"}));
+    // Marking a whole group covers the hosts in it.
+    open("hosts");
+    tab(12);
+    press(Qt::Key_Return);
+    type("ansible web");
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.markedHosts(), QStringList("Ansible · webservers"));
+    QVERIFY(app.settings.marks("192.0.2.5", app.workspace.hosts().all()[0].groups));
+    QVERIFY(!app.settings.marks("192.0.2.5", {}));
 
     QVERIFY(app.settings.addTool("Mine", "my-tool --chat").isEmpty());
     QVERIFY(app.workspace.toolNames().contains("Mine"));
@@ -811,9 +824,9 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     };
     QTRY_VERIFY(written().contains("my-tool"));
     app.settings.setOptionAsAlt("both");
-    writeFile(app.settings.path(), R"({"theme": "dark", "fontSize": 20, "ansible": []})");
+    writeFile(app.settings.path(), R"({"theme": "dark", "fontSize": 20, "hosts": []})");
     QTRY_COMPARE(app.settings.fontSize(), 20);
-    QTRY_VERIFY(app.workspace.inventoryStatus().isEmpty());
+    QTRY_VERIFY(app.workspace.hostStatus().isEmpty());
     QCOMPARE(app.settings.optionAsAlt(), "both");
     QTRY_VERIFY(written().contains("optionAsAlt") && written().contains("20"));
   }
@@ -1093,6 +1106,8 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       QMetaObject::invokeMethod(app.window, "run", QVariant(action), QVariant(-1));
       return app.window->findChild<QQuickWindow*>(name);
     };
+    app.settings.addHostSource({"known-hosts", {}, {}, {}});
+    app.settings.setHostMarked("Ansible · webservers", true);
     for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
       app.settings.setTheme(theme);
       app.settings.setFontSize(size);
@@ -1182,11 +1197,63 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
     const auto ansible = hosts::fromAnsible(R"json({"_meta": {"hostvars": {
       "web1": {"ansible_host": "192.0.2.5", "ansible_port": 2222, "ansible_user": "deploy"},
       "bad": {"ansible_host": "$(reboot)"}, "here": {"ansible_connection": "local"}}},
-      "all": {"children": ["ungrouped", "web"]}, "web": {"hosts": ["web1", "web2", "bad", "here"]}})json");
+      "all": {"children": ["ungrouped", "live"]}, "live": {"children": ["web"]}, "web": {"hosts": ["web1", "web2", "bad", "here"]}})json");
     QCOMPARE(ansible.size(), 2);
-    QCOMPARE(ansible[0], (RemoteHost{"web1", "Ansible · web", "-p 2222 -l deploy 192.0.2.5"}));
+    QCOMPARE(ansible[0], (RemoteHost{"web1", "Ansible · web", "-p 2222 -l deploy 192.0.2.5", {"Ansible · web", "Ansible · live"}}));
     QCOMPARE(ansible[1].command, "web2");
-    QCOMPARE(hosts::merge({ansible, {{"web1", "SSH config", "web1"}}}).size(), 2);
+    const auto merged = hosts::merge({ansible, {{"web1", "SSH config", "web1", {"SSH config"}}}});
+    QCOMPARE(merged.size(), 2);
+    QCOMPARE(merged[0].groups, QStringList({"Ansible · web", "Ansible · live", "SSH config"}));
+
+    const auto commands = [](const QList<RemoteHost>& list) {
+      QStringList result;
+      for (const auto& host : list) result.append(host.name + "=" + host.command);
+      return result.join(' ');
+    };
+    QCOMPARE(commands(hosts::fromTerraform(R"json({"version": 4, "resources": [
+      {"mode": "managed", "type": "hcloud_server", "name": "web", "instances": [{"attributes": {"name": "web1", "ipv4_address": "192.0.2.10"}}]},
+      {"mode": "managed", "type": "aws_instance", "name": "db", "instances": [{"index_key": 1, "attributes": {"public_ip": "", "private_ip": "10.0.0.4", "tags": null}}]},
+      {"mode": "managed", "type": "google_compute_instance", "name": "g", "instances": [{"attributes": {"name": "gce",
+        "network_interface": [{"network_ip": "10.0.0.5", "access_config": [{"nat_ip": "192.0.2.12"}]}]}}]},
+      {"mode": "managed", "type": "proxmox_virtual_environment_vm", "name": "p", "instances": [{"attributes": {"name": "vm", "ipv4_addresses": [["127.0.0.1"], ["192.0.2.13"]]}}]},
+      {"mode": "managed", "type": "ansible_host", "name": "a", "instances": [{"attributes": {"name": "edge", "groups": ["front"], "variables": {"ansible_host": "edge.example.com", "ansible_user": "ops"}}}]},
+      {"mode": "data", "type": "hcloud_server", "name": "x", "instances": [{"attributes": {"name": "other", "ipv4_address": "192.0.2.99"}}]},
+      {"mode": "managed", "type": "aws_db_instance", "name": "x", "instances": [{"attributes": {"name": "db", "address": "db.example.com", "password": "secret"}}]}]})json")),
+             "web1=192.0.2.10 db-1=10.0.0.4 gce=192.0.2.12 vm=192.0.2.13 edge=-l ops edge.example.com");
+
+    const auto tailscale = hosts::fromTailscale(R"json({"BackendState": "Running", "CurrentTailnet": {"MagicDNSEnabled": true}, "Peer": {
+      "a": {"HostName": "Web 1", "DNSName": "web1.tail1234.ts.net.", "OS": "linux", "Tags": ["tag:web"], "TailscaleIPs": ["100.64.0.2"]},
+      "b": {"HostName": "phone", "DNSName": "phone.tail1234.ts.net.", "OS": "iOS", "TailscaleIPs": ["100.64.0.3"]}}})json");
+    QCOMPARE(tailscale->size(), 1);
+    QCOMPARE(tailscale->at(0), (RemoteHost{"web1", "Tailscale · web", "web1.tail1234.ts.net", {"Tailscale · web"}}));
+    QVERIFY(!hosts::fromTailscale(R"({"BackendState": "NeedsLogin"})"));
+    QCOMPARE(commands(*hosts::fromNetBird(R"json({"peers": {"details": [{"fqdn": "nas.netbird.cloud", "netbirdIp": "100.90.0.2"}, {"fqdn": "", "netbirdIp": "100.90.0.3/16"}]}})json")),
+             "nas=nas.netbird.cloud 100.90.0.3=100.90.0.3");
+    QVERIFY(!hosts::fromNetBird("Daemon status: NeedsLogin\n"));
+    const auto coder = hosts::fromCoder(R"json([{"name": "dev", "owner_name": "ada"}, {"name": "$(x)", "owner_name": "ada"}])json");
+    QCOMPARE(coder.size(), 1);
+    QVERIFY(coder[0].command.startsWith("-o ProxyCommand=\"coder ssh --stdio ada/dev\" ") && coder[0].command.endsWith(" coder.dev"));
+    QCOMPARE(commands(hosts::fromCommand("# mine\nops@web1.example.com:2222 Front door\n\nweb2.example.com\n-oProxyCommand=x\n")),
+             "Front door=-p 2222 -l ops web1.example.com web2.example.com=web2.example.com");
+  }
+
+  void saysWhyHostsCannotBeRead() {
+    const auto ssh = home_.path() + "/.ssh";
+    QDir().mkpath(ssh);
+    writeFile(ssh + "/config", "Host one\n");
+    writeFile(home_.path() + "/terraform.tfstate", R"({"resources": [{"mode": "managed", "type": "hcloud_server", "name": "w", "instances": [{"attributes": {"name": "w", "ipv4_address": "192.0.2.1"}}]}]})");
+    HostList list;
+    list.refresh({{"ssh-config", {}, {}, {}},
+                  {"ansible", "~/gone", {}, {}},
+                  {"terraform", "~/terraform.tfstate", {}, {}},
+                  {"command", {}, "Mine", "printf 'web1.example.com\nweb2.example.com\n'"},
+                  {"command", {}, "Broken", "printf '\\033[31m│\\033[0m Error: Token expired\\n│\\n│ Please sign in.\\n' >&2; exit 3"},
+                  {"command", {}, "Missing", "exec no-such-program"}});
+    QTRY_COMPARE(list.status(), QStringList({"1 host", "Not found", "1 host", "2 hosts", "Token expired", "Not installed"}));
+    QCOMPARE(list.all().size(), 4);
+    QCOMPARE(list.all()[1].groups, QStringList("Terraform ~/terraform.tfstate"));
+    list.refresh({});
+    QVERIFY(list.all().isEmpty());
   }
 };
 

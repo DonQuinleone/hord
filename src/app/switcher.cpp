@@ -114,6 +114,13 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     }
     return;
   }
+  if (choice_ == "marked-hosts") {
+    const auto marked = settings_->markedHosts();
+    for (const auto& [id, name, about] : workspace_->markable()) {
+      if (!marked.contains(id)) add({{}, name, {}, about, -1, [=, this] { settings_->setHostMarked(id, true); }});
+    }
+    return;
+  }
   if (choice_ == "keep-running") {
     add({{}, tr("Keep running after Hord closes"), {}, tick(settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(true); }});
     add({{}, tr("End when Hord closes"), {}, tick(!settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(false); }});

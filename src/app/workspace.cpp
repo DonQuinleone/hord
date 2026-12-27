@@ -36,18 +36,18 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   load();
   findTools();
   refreshHosts();
-  inventories_ = settings_->ansible();
+  hostSources_ = settings_->hostSources();
   ownTools_ = settings_->tools();
   connect(settings_, &Settings::changed, this, [this] {
     if (ownTools_ != settings_->tools()) {
       ownTools_ = settings_->tools();
       emit toolsChanged();
     }
-    if (inventories_ == settings_->ansible()) return;
-    inventories_ = settings_->ansible();
+    if (hostSources_ == settings_->hostSources()) return;
+    hostSources_ = settings_->hostSources();
     refreshHosts();
   });
-  connect(&hosts_, &HostList::statusChanged, this, &Workspace::inventoryStatusChanged);
+  connect(&hosts_, &HostList::statusChanged, this, &Workspace::hostsChanged);
 }
 
 QList<Tool> Workspace::tools() const {
@@ -207,7 +207,7 @@ void Workspace::save() const {
     QJsonArray terminals;
     for (const auto& s : p.sessions) {
       const auto& spec = s->spec();
-      terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}, {"folder", s->folder()}});
+      terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}, {"folder", s->folder()}, {"groups", QJsonArray::fromStringList(spec.groups)}});
     }
     projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"open", int(p.open)}, {"collapsed", p.collapsed}, {"terminals", terminals}});
   }
@@ -305,10 +305,31 @@ void Workspace::add(Session::Spec spec) {
 
 void Workspace::newShell() { add({.id = {}, .name = tr("Shell"), .kind = "shell", .icon = "shell", .command = {}, .folder = {}}); }
 void Workspace::openHost(const RemoteHost& host) {
-  add({.id = {}, .name = host.name, .kind = "ssh", .icon = "host", .command = host.command, .folder = {}});
+  add({.id = {}, .name = host.name, .kind = "ssh", .icon = "host", .command = host.command, .folder = {}, .groups = host.groups});
 }
 void Workspace::openTool(const Tool& tool) {
   add({.id = {}, .name = tool.name, .kind = "tool", .icon = tool.icon, .command = tool.command, .folder = {}});
+}
+
+QList<std::array<QString, 3>> Workspace::markable() const {
+  QList<std::array<QString, 3>> groups, single;
+  QHash<QString, int> sizes;
+  for (const auto& host : hosts_.all()) {
+    single.append({host.command, host.name, host.source});
+    for (const auto& group : host.groups) {
+      if (!sizes[group]++) groups.append({group, group, {}});
+    }
+  }
+  for (auto& group : groups) group[2] = sizes[group[0]] == 1 ? tr("1 host") : tr("%1 hosts").arg(sizes[group[0]]);
+  // Hosts that were typed are in no list.
+  for (const auto& project : projects_) {
+    for (const auto& session : project.sessions) {
+      const auto& spec = session->spec();
+      const auto same = [&](const auto& host) { return host[0] == spec.command; };
+      if (spec.kind == "ssh" && std::none_of(single.begin(), single.end(), same)) single.append({spec.command, spec.name, tr("Open now")});
+    }
+  }
+  return groups + single;
 }
 
 void Workspace::newProject(const QString& name) {
@@ -564,7 +585,7 @@ QHash<int, QByteArray> Workspace::roleNames() const {
           {CollapsedRole, "collapsed"}};
 }
 
-void Workspace::refreshHosts() { hosts_.refresh(settings_->ansible()); }
+void Workspace::refreshHosts() { hosts_.refresh(settings_->hostSources()); }
 
 void Workspace::findTools() {
   const auto shell = userShell();

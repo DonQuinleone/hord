@@ -11,13 +11,15 @@ static NSString* text(const char* source) { return Preferences::tr(source).toNSS
 
 static NSString* plain(double number) { return [NSNumberFormatter localizedStringFromNumber:@(number) numberStyle:NSNumberFormatterDecimalStyle]; }
 
-static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString* value) {
+static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString* value, bool wraps = false) {
   NSTableCellView* view = [table makeViewWithIdentifier:column.identifier owner:nil];
   if (!view) {
     view = [NSTableCellView new];
     view.identifier = column.identifier;
     NSTextField* label = [NSTextField labelWithString:@""];
-    label.lineBreakMode = NSLineBreakByTruncatingMiddle;
+    label.lineBreakMode = wraps ? NSLineBreakByWordWrapping : NSLineBreakByTruncatingMiddle;
+    label.maximumNumberOfLines = wraps ? 0 : 1;
+    [label setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     label.translatesAutoresizingMaskIntoConstraints = NO;
     [view addSubview:label];
     view.textField = label;
@@ -25,6 +27,7 @@ static NSTableCellView* cell(NSTableView* table, NSTableColumn* column, NSString
       [label.leadingAnchor constraintEqualToAnchor:view.leadingAnchor],
       [label.trailingAnchor constraintLessThanOrEqualToAnchor:view.trailingAnchor],
       [label.centerYAnchor constraintEqualToAnchor:view.centerYAnchor],
+      [label.topAnchor constraintGreaterThanOrEqualToAnchor:view.topAnchor constant:wraps ? 4 : 0],
     ]];
   }
   view.textField.stringValue = value;
@@ -157,7 +160,7 @@ static int qtModifiers(NSEvent* event) {
 
 - (void)fill {
   const auto words = QString::fromNSString(_search.stringValue).toLower().split(' ', Qt::SkipEmptyParts);
-  const auto chosen = _item->get().toString();
+  const auto chosen = _item->get ? _item->get().toString() : QString();
   _shown.clear();
   NSInteger row = 0;
   for (const auto& option : _item->options()) {
@@ -220,6 +223,10 @@ static int qtModifiers(NSEvent* event) {
   QList<Preferences::Row> _rows;
   NSTableView* _table;
   NSSegmentedControl* _buttons;
+  // What is being added: its kind, when there are several, and what to ask for.
+  QString _way;
+  NSString* _asks;
+  QList<Preferences::Field> _fields;
 }
 
 - (instancetype)initWithItem:(const Item*)item {
@@ -232,10 +239,11 @@ static int qtModifiers(NSEvent* event) {
   NSTextField* title = [NSTextField labelWithString:[_item->title.toNSString() stringByAppendingString:@":"]];
   _table = tableWithColumns(@[ @"name", @"detail" ], self);
   _table.headerView = nil;
+  _table.usesAutomaticRowHeights = YES;
   _table.accessibilityLabel = _item->title.toNSString();
   NSScrollView* scroll = scrolling(_table, 118);
   NSStackView* all = stack(NSUserInterfaceLayoutOrientationVertical, @[ title, scroll ]);
-  if (_item->add) {
+  if (_item->remove) {
     _buttons = [NSSegmentedControl segmentedControlWithImages:@[ [NSImage imageNamed:NSImageNameAddTemplate], [NSImage imageNamed:NSImageNameRemoveTemplate] ]
                                                  trackingMode:NSSegmentSwitchTrackingMomentary
                                                        target:self
@@ -262,7 +270,7 @@ static int qtModifiers(NSEvent* event) {
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)table { return _rows.size(); }
 - (NSView*)tableView:(NSTableView*)table viewForTableColumn:(NSTableColumn*)column row:(NSInteger)row {
   const bool detail = [column.identifier isEqualToString:@"detail"];
-  NSTableCellView* view = cell(table, column, (detail ? _rows[row].detail : _rows[row].name).toNSString());
+  NSTableCellView* view = cell(table, column, (detail ? _rows[row].detail : _rows[row].name).toNSString(), detail);
   if (detail) view.textField.textColor = NSColor.secondaryLabelColor;
   return view;
 }
@@ -274,14 +282,48 @@ static int qtModifiers(NSEvent* event) {
     if (_table.selectedRow >= 0) _item->remove(int(_table.selectedRow));
     return;
   }
-  if (_item->fields.size() == 1 && _item->fields[0].path) return [self addPath];
-  [self addValues:nil];
+  if (_item->options) {
+    NSPopover* popover = [NSPopover new];
+    HordPicker* picker = [[HordPicker alloc] initWithItem:_item];
+    picker.popover = popover;
+    popover.contentViewController = picker;
+    popover.behavior = NSPopoverBehaviorTransient;
+    popover.delegate = picker;
+    return [popover showRelativeToRect:_buttons.bounds ofView:_buttons preferredEdge:NSRectEdgeMaxY];
+  }
+  if (_item->ways) {
+    NSMenu* menu = [NSMenu new];
+    for (const auto& way : _item->ways()) {
+      NSMenuItem* entry = [menu addItemWithTitle:(way.fields.isEmpty() ? way.title : way.title + "…").toNSString() action:@selector(choseWay:) keyEquivalent:@""];
+      entry.target = self;
+      entry.representedObject = way.id.toNSString();
+    }
+    [menu popUpMenuPositioningItem:nil atLocation:NSMakePoint(0, NSMaxY(_buttons.bounds) + 4) inView:_buttons];
+    return;
+  }
+  [self addWithFields:_item->fields title:_item->title];
+}
+
+- (void)choseWay:(NSMenuItem*)entry {
+  _way = QString::fromNSString(entry.representedObject);
+  for (const auto& way : _item->ways()) {
+    if (way.id != _way) continue;
+    if (way.fields.isEmpty()) [self add:@[]];
+    else [self addWithFields:way.fields title:way.title];
+  }
+}
+
+- (void)addWithFields:(const QList<Preferences::Field>&)fields title:(const QString&)title {
+  _fields = fields;
+  _asks = title.toNSString();
+  if (_fields.size() == 1 && _fields[0].path) [self addPath];
+  else [self addValues:nil];
 }
 
 - (void)addPath {
   NSOpenPanel* panel = [NSOpenPanel openPanel];
   panel.canChooseDirectories = YES;
-  panel.message = _item->fields[0].title.toNSString();
+  panel.message = _fields[0].title.toNSString();
   panel.prompt = text("Add");
   [panel beginSheetModalForWindow:self.view.window
                 completionHandler:^(NSModalResponse response) {
@@ -291,7 +333,7 @@ static int qtModifiers(NSEvent* event) {
 
 - (void)addValues:(NSArray<NSString*>*)values {
   NSAlert* alert = [NSAlert new];
-  alert.messageText = _item->title.toNSString();
+  alert.messageText = _asks;
   alert.icon = [NSImage imageWithSystemSymbolName:@"plus" accessibilityDescription:nil];
   [alert addButtonWithTitle:text("Add")];
   [alert addButtonWithTitle:text("Cancel")];
@@ -299,7 +341,7 @@ static int qtModifiers(NSEvent* event) {
   grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
   [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
   NSMutableArray<NSTextField*>* entries = [NSMutableArray array];
-  for (const auto& field : _item->fields) {
+  for (const auto& field : _fields) {
     NSTextField* label = [NSTextField labelWithString:[field.title.toNSString() stringByAppendingString:@":"]];
     NSTextField* entry = [NSTextField textFieldWithString:values ? values[entries.count] : @""];
     entry.accessibilityLabel = field.title.toNSString();
@@ -318,6 +360,7 @@ static int qtModifiers(NSEvent* event) {
 
 - (void)add:(NSArray<NSString*>*)values {
   QStringList list;
+  if (_item->ways) list.append(_way);
   for (NSString* value in values) list.append(QString::fromNSString(value));
   const auto problem = _item->add(list);
   if (problem.isEmpty()) return;
@@ -325,7 +368,7 @@ static int qtModifiers(NSEvent* event) {
   alert.messageText = problem.toNSString();
   [alert beginSheetModalForWindow:self.view.window
                 completionHandler:^(NSModalResponse) {
-                  if (!self->_item->fields[0].path) [self addValues:values];
+                  if (!self->_fields[0].path) [self addValues:values];
                 }];
 }
 @end
