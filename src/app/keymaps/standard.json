@@ -9,6 +9,7 @@
     "Mod+Shift+C": "copy-with-command",
     "Mod+V": "paste",
     "Mod+J": "commands",
+    "Mod+L": "links",
     "Mod+O": "hosts",
     "Mod+,": "settings",
     "Mod+?": "shortcuts",
@@ -81,6 +82,7 @@
     "End": "last-command",
     "PgUp": "page-up",
     "PgDown": "page-down",
+    "o": "links",
     "Return": "copy",
     "Shift+Return": "copy-with-command",
     "Escape": "terminal-mode"

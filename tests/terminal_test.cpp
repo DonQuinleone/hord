@@ -558,6 +558,54 @@ void ordersAClearedScreen() {
   EXPECT_EQ(rows[1].from, rows[2].from - 3);
 }
 
+void findsLinks() {
+  Terminal terminal(40, 12);
+  const auto list = [&] {
+    size_t rows = 0;
+    ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_TOTAL_ROWS, &rows);
+    std::string result;
+    for (const auto& link : terminal.links(0, uint32_t(rows))) {
+      result += link.address + (link.named ? "*" : "");
+      for (const auto& part : link.parts) result += " " + std::to_string(part.row) + ":" + std::to_string(part.first) + "-" + std::to_string(part.last);
+      result += "\n";
+    }
+    return result;
+  };
+  const auto shows = [&](std::string_view output) {
+    feed(terminal, "\x1b[H\x1b[2J\x1b[3J");
+    feed(terminal, output);
+    return list();
+  };
+  EXPECT_EQ(shows("See https://example.com/a_(b), or (http://x.example)."), "https://example.com/a_(b) 0:4-28\nhttp://x.example 0:35-39 1:0-10\n");
+  EXPECT_EQ(shows("xhttps://no.example https:// file:///etc/hosts"), "");
+  EXPECT_EQ(shows("\x1b]8;;https://example.com/1\x1b\\one\x1b]8;;\x1b\\ \x1b]8;;file:///bin/sh\x1b\\two\x1b]8;;\x1b\\"), "https://example.com/1* 0:0-2\n");
+  EXPECT_EQ(shows("\x1b]8;;http://a.example\x1b\\http://a.example\x1b]8;;\x1b\\"), "http://a.example 0:0-15\n");
+  // Wrapped by the terminal.
+  EXPECT_EQ(shows("at https://example.com/a/long/path/that/goes/on done"), "https://example.com/a/long/path/that/goes/on 0:3-39 1:0-6\n");
+  EXPECT_EQ(terminal.linkAt({2, 1})->address, "https://example.com/a/long/path/that/goes/on");
+  EXPECT_EQ(terminal.linkAt({8, 1}).has_value(), false);
+  // Broken by a program with margins, over three rows.
+  EXPECT_EQ(shows("* https://example.com/a/long/path/that/\r\n  goes/on/for/quite/a/while/and/then/so\r\n  me/more for you"),
+            "https://example.com/a/long/path/that/goes/on/for/quite/a/while/and/then/some/more 0:2-38 1:2-38 2:2-8\n");
+  // Broken in a pane between others.
+  EXPECT_EQ(shows("left     \xe2\x94\x82https://example.com/a/l\xe2\x94\x82right\r\nmore/text\xe2\x94\x82ong/path?q=1           \xe2\x94\x82side/2"),
+            "https://example.com/a/long/path?q=1 0:10-32 1:10-21\n");
+  EXPECT_EQ(shows("~ $      \xe2\x94\x82or https://example.com/a/pla\xe2\x94\x82\r\n         \xe2\x94\x82in, and more               \xe2\x94\x82"),
+            "https://example.com/a/plain 0:13-37 1:10-11\n");
+  // The next row is something else.
+  EXPECT_EQ(shows("https://example.com/a/path/that/is/long2\r\nThen it said more"), "https://example.com/a/path/that/is/long2 0:0-39\n");
+  EXPECT_EQ(shows("https://example.com/a\r\nb/c"), "https://example.com/a 0:0-20\n");
+  EXPECT_EQ(shows("https://example.com/a/path/that/is/long2\r\nhttps://example.com/b"), "https://example.com/a/path/that/is/long2 0:0-39\nhttps://example.com/b 1:0-20\n");
+
+  Terminal history(40, 4);
+  for (int i = 0; i < 1000; ++i) feed(history, "https://example.com/" + std::to_string(i % 500) + "\r\nplain\r\n");
+  const auto newest = history.addresses(3);
+  EXPECT_EQ(newest.size(), 3u);
+  EXPECT_EQ(newest[0], "https://example.com/499");
+  EXPECT_EQ(newest[2], "https://example.com/497");
+  EXPECT_EQ(history.addresses(9999).size(), 500u);
+}
+
 int main() {
   hord::installPngDecoder();
   imagesSurviveRestoring();
@@ -572,6 +620,7 @@ int main() {
   clearingWhileRunningLeavesNothingBehind();
   scrollRegionsLeaveNothingBehind();
   keepsCharactersWhole();
+  findsLinks();
   findsPromptsOfTwoLines();
   keepsOutputThatOnlyLooksLikeAPrompt();
   ignoresEmptyLines();

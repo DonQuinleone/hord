@@ -37,6 +37,18 @@ struct Command {
   std::optional<int32_t> status;
 };
 
+struct Link {
+  // What it covers of one row, the last column included.
+  struct Part {
+    uint32_t row;
+    uint16_t first, last;
+  };
+  std::string address;
+  std::vector<Part> parts;
+  // Whether the text is something other than the address.
+  bool named;
+};
+
 // From one row up to another.
 struct Rows {
   uint32_t from, to;
@@ -88,6 +100,14 @@ class Terminal {
 
   std::string selectedText() const;
 
+  // Links that programs marked (OSC 8), and addresses in the text. Only those
+  // that open in a browser or a mail program, so that nothing a program prints
+  // can make a click open a file or an app.
+  std::vector<Link> links(uint32_t from, uint32_t to) const;
+  std::optional<Link> linkAt(GhosttyPointCoordinate at) const;
+  // The addresses of the newest links, each of them once.
+  std::vector<std::string> addresses(size_t most) const;
+
   std::vector<uint8_t> snapshot() const;
   std::vector<SavedMark> savedMarks() const;
 
@@ -137,6 +157,9 @@ class Terminal {
   GhosttyCell cell(GhosttyPointCoordinate at, GhosttyStyle* style = nullptr) const;
   bool isInput(GhosttyPointCoordinate at) const;
   bool rowFlag(uint32_t row, GhosttyRowData flag) const;
+  // The characters of a row, one for each cell. Adds the links marked in it.
+  std::u32string characters(uint32_t row, std::vector<Link>* marked) const;
+  std::vector<Link> linksIn(uint32_t first, uint32_t last) const;
   uint32_t firstRow(uint32_t row) const;
   uint32_t lastRow(uint32_t row) const;
   uint16_t lastColumn() const { return get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1; }

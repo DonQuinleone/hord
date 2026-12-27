@@ -3,8 +3,10 @@
 #include <algorithm>
 
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QRegularExpression>
+#include <QUrl>
 
 static const QString kTick = QStringLiteral("✓");
 
@@ -69,6 +71,10 @@ void Switcher::gather(const std::function<void(Item)>& add) {
       const auto entry = commands_[i].toMap();
       add({{}, entry["text"].toString(), {}, lineCount(entry["lines"].toInt()), -1, [=, this] { emit command(int(i)); }});
     }
+    return;
+  }
+  if (choice_ == "links") {
+    for (const auto& address : commands_) add({{}, address.toString(), {}, {}, -1, [address] { QDesktopServices::openUrl(QUrl(address.toString())); }});
     return;
   }
   if (choice_ == "paste") {

@@ -1,4 +1,5 @@
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QGuiApplication>
 #include <QMimeData>
 #include <QProcess>
@@ -96,6 +97,19 @@ struct App {
   TerminalView* view = nullptr;
 };
 
+// Takes the place of the browser.
+class Browser : public QObject {
+  Q_OBJECT
+
+ public:
+  Browser() { QDesktopServices::setUrlHandler("https", this, "open"); }
+  ~Browser() override { QDesktopServices::unsetUrlHandler("https"); }
+  QStringList opened;
+
+ public slots:
+  void open(const QUrl& address) { opened.append(address.toString()); }
+};
+
 }  // namespace
 
 class WindowTest : public QObject {
@@ -175,6 +189,53 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       QFile::remove(bin + "going");
       QTRY_VERIFY(!app.terminal()->busy());
     }
+  }
+
+  void opensLinks() {
+    const auto bin = home_.path() + "/bin/";
+    writeFile(bin + "link", "#!/bin/sh\nprintf '\\033]8;;https://example.com/marked\\033\\\\docs\\033]8;;\\033\\\\\\n'\nprintf 'https://example.com/%0200d\\n' 0\n", true);
+    writeFile(bin + "track", "#!/bin/sh\nstty -echo -icanon\nprintf '\\033[?1003h\\033[?1006h'\ncat -v\n", true);
+    const QString longOne = "https://example.com/" + QString(200, '0');
+    Browser browser;
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.run("link");
+    const auto cell = [&](int x, int y) {
+      const auto rect = static_cast<QQuickItem*>(app.view)->inputMethodQuery(Qt::ImCursorRectangle).toRectF();
+      return app.view->mapToScene({20 + rect.width() * x, 8 + rect.height() * (y + 0.5)}).toPoint();
+    };
+    QTest::mouseClick(app.window, Qt::LeftButton, {}, cell(1, 1));
+    QCOMPARE(browser.opened, QStringList());
+    QTest::mouseClick(app.window, Qt::LeftButton, kMod, cell(1, 1));
+    // The second row of an address that wraps.
+    QTest::mouseClick(app.window, Qt::LeftButton, kMod, cell(1, 3));
+    QCOMPARE(browser.opened, QStringList({"https://example.com/marked", longOne}));
+
+    auto* address = app.window->findChild<QQuickItem*>("address");
+    QTest::mouseMove(app.window, cell(2, 1));
+    QVERIFY(!address->isVisible());
+    const bool shift = Qt::KeyboardModifiers(kMod) & Qt::ShiftModifier;
+    const auto lastKey = shift ? Qt::Key_Shift : Qt::Key_Control;
+    QTest::keyPress(app.window, lastKey, shift ? Qt::ControlModifier : Qt::NoModifier);
+    QVERIFY(address->isVisible());
+    QCOMPARE(app.view->property("linkAddress").toString(), "https://example.com/marked");
+    app.shot("link");
+    QTest::keyRelease(app.window, lastKey, kMod);
+    QVERIFY(!address->isVisible());
+
+    browser.opened.clear();
+    app.key(Qt::Key_L, kMod);
+    app.key(Qt::Key_Down);
+    app.key(Qt::Key_Return);
+    QCOMPARE(browser.opened, QStringList("https://example.com/marked"));
+
+    app.type("track");
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.terminal()->busy());
+    QTest::qWait(200);
+    QTest::mouseMove(app.window, cell(4, 2));
+    QTRY_VERIFY(QString::fromStdString(app.terminal()->output(app.terminal()->commandCount() - 1)).contains("[<35;5;3M"));
+    app.key(Qt::Key_C, kCtrl);
   }
 
   void putsTheNewestAtTheTop() {

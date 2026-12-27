@@ -5,6 +5,7 @@ A keyboard-first terminal for macOS and Linux that remembers where you ran each 
 ![Hord showing two projects, with one command and its output highlighted](docs/images/command-dark.png)
 
 - Jump between commands and copy their output from the keyboard, with standard, Vim, Emacs or tmux shortcuts.
+- Open links with a click or from the keyboard, even when they go over several lines.
 - Keep the newest command at the top of the window, if you like it that way round.
 - Group terminals into coloured projects.
 - Run macros from your own shortcuts, such as one that copies a password.
