@@ -23,6 +23,7 @@ class Settings : public QObject {
   Q_PROPERTY(QString lightTheme READ lightTheme NOTIFY changed)
   Q_PROPERTY(QString keymap READ keymapName WRITE setKeymapName NOTIFY changed)
   Q_PROPERTY(bool keepRunning READ keepRunning WRITE setKeepRunning NOTIFY changed)
+  Q_PROPERTY(bool markCommands READ markCommands WRITE setMarkCommands NOTIFY changed)
   Q_PROPERTY(bool showProjects READ showProjects WRITE setShowProjects NOTIFY changed)
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
@@ -66,6 +67,11 @@ class Settings : public QObject {
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
   void setKeepRunning(bool keep) { set("keepRunning", keep); }
+  bool markCommands() const { return value("markCommands", true).toBool(); }
+  void setMarkCommands(bool mark) { set("markCommands", mark); }
+  // The SSH hosts whose shells are asked to mark commands too.
+  QStringList markedHosts() const;
+  void setHostMarked(const QString& host, bool marked);
   bool showProjects() const { return value("showProjects", true).toBool(); }
   void setShowProjects(bool show) { set("showProjects", show); }
   bool compactProjects() const { return value("compactProjects", false).toBool(); }

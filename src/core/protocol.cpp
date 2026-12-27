@@ -3,6 +3,8 @@
 namespace hord {
 namespace {
 
+constexpr uint32_t kHasStatus = 1u << 31;
+
 void put32(std::string& out, uint32_t value) {
   for (int shift = 0; shift < 32; shift += 8) out.push_back(static_cast<char>(value >> shift));
 }
@@ -75,7 +77,9 @@ std::string encodeState(const Terminal& terminal) {
   put32(out, static_cast<uint32_t>(marks.size()));
   for (const auto& mark : marks) {
     put32(out, mark.row);
-    put32(out, mark.column);
+    // Versions before 0.2 wrote only the column here.
+    put32(out, mark.column | mark.kind << 16 | (mark.status ? kHasStatus : 0));
+    if (mark.status) put32(out, static_cast<uint32_t>(*mark.status));
   }
   out.append(reinterpret_cast<const char*>(snapshot.data()), snapshot.size());
   return out;
@@ -88,8 +92,15 @@ std::unique_ptr<Terminal> decodeState(std::string_view body) {
   std::vector<SavedMark> marks;
   marks.reserve(count);
   for (uint32_t i = 0; i < count; ++i) {
-    const uint32_t row = take32(body);
-    marks.push_back({row, static_cast<uint16_t>(take32(body))});
+    if (body.size() < 8) return nullptr;
+    const uint32_t row = take32(body), rest = take32(body);
+    SavedMark mark{row, static_cast<uint16_t>(rest), static_cast<SavedMark::Kind>((rest & ~kHasStatus) >> 16)};
+    if (rest & kHasStatus) {
+      if (body.size() < 4) return nullptr;
+      mark.status = static_cast<int32_t>(take32(body));
+    }
+    if (mark.kind > SavedMark::FilledEnd) return nullptr;
+    marks.push_back(mark);
   }
   return std::make_unique<Terminal>(
       std::span(reinterpret_cast<const uint8_t*>(body.data()), body.size()), marks);

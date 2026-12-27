@@ -63,6 +63,7 @@ qt_add_qml_module(hord-app
 )
 qt_add_resources(hord-app icon PREFIX / BASE packaging FILES packaging/icon.png)
 qt_add_resources(hord-app shaders PREFIX / BASE src/app FILES src/app/shaders/quads.vert.qsb src/app/shaders/quads.frag.qsb)
+qt_add_resources(hord-app shell PREFIX /shell BASE src/shell FILES src/shell/hord.bash src/shell/zshenv src/shell/hord.fish)
 qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
 qt_add_resources(hord-app themes PREFIX / BASE src/app/themes FILES src/app/themes/themes.json)
 qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps
@@ -111,7 +112,7 @@ add_test(NAME host COMMAND host-test $<TARGET_FILE:hord-host>)
 qt_add_executable(window-test tests/window_test.cpp)
 target_link_libraries(window-test PRIVATE hord-app hord-appplugin Qt6::Test)
 add_dependencies(window-test hord-host)
-foreach(case jumpsAndCopies hasVimKeys choosesFromTheCommandList opensHostsAndTools organisesProjects
+foreach(case marksCommandsInRealShells jumpsAndCopies hasVimKeys choosesFromTheCommandList opensHostsAndTools organisesProjects
     keepsTerminalsRunning endsKeptTerminalsNobodyOpened asksBeforeAPasteThatRuns hasSettings hasMenusInTheWindow changesShortcuts drawsImages drawsTheDesign restartsEndedTerminals keepsBrokenSettings keymapsAreValid readsHosts
     actsOnOtherProjects resizesTheProjectList opensMenusOnTheProjectList leavesUnusedShortcutsAlone hasReadableThemes choosesThemes)
   add_test(NAME ${case} COMMAND window-test ${case})

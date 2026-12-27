@@ -13,17 +13,28 @@
 
 namespace hord {
 
+// One point of a command, in the order the points appear on screen. The shell
+// reports all of them for a command it marks. Otherwise there is only the
+// point where typing began.
 struct SavedMark {
+  enum Kind : uint32_t { Typed, Nested, Prompt, ShellTyped, Output, End, FilledEnd };
   uint32_t row;
   uint16_t column;
+  Kind kind = Typed;
+  std::optional<int32_t> status = {};
 };
 
 struct Command {
+  // The first row of the prompt.
   uint32_t row;
   // Where typing began, and the last row the command line covers.
   GhosttyPointCoordinate typed;
   uint32_t lastRow;
+  // One past the last row of the output.
+  uint32_t endRow;
   std::string text;
+  // Known only when the shell reports it.
+  std::optional<int32_t> status;
 };
 
 struct Colours {
@@ -32,9 +43,10 @@ struct Colours {
   bool dark = true;
 };
 
-// A terminal that remembers where each command was entered. The bookmarks come
-// from the user's own key presses, so they work on any remote host without
-// shell integration being installed there.
+// A terminal that remembers where each command was entered. A shell can report
+// where its prompts, commands and output begin (OSC 133), which is exact. For
+// any other shell, such as one on a remote host, the bookmarks come from the
+// user's own key presses and from comparing prompts.
 class Terminal {
  public:
   Terminal(uint16_t columns, uint16_t rows);
@@ -51,10 +63,8 @@ class Terminal {
   // Call with bytes the user typed or pasted, before they are sent.
   void noteInput(std::string_view input);
 
-  std::vector<Command> commands() const;
-  size_t commandCount() const { return entered().size(); }
-  // One past the last row of a command's output.
-  uint32_t endRow(size_t command) const;
+  std::vector<Command> commands(size_t first = 0, size_t count = SIZE_MAX) const;
+  size_t commandCount() const { return places().size(); }
   // Whether the last command has yet to return to its prompt.
   bool busy() const;
   std::string output(size_t command, bool includeCommand = false) const;
@@ -66,28 +76,60 @@ class Terminal {
 
   GhosttyTerminal handle() const { return terminal_; }
 
+  // For the terminal's callbacks, whose user data is the Terminal itself.
+  void* owner = nullptr;
+
  private:
   struct TrackedDeleter {
     void operator()(GhosttyTrackedGridRef ref) const { ghostty_tracked_grid_ref_free(ref); }
   };
   using Tracked = std::unique_ptr<std::remove_pointer_t<GhosttyTrackedGridRef>, TrackedDeleter>;
 
-  // The cell where typing began, just after the prompt.
+  struct Entry {
+    // Nested means typed while a command that the shell marked was running,
+    // for example in an SSH session.
+    enum Kind { Shell, Keys, Nested } kind = Keys;
+    Tracked prompt, typed, output, end;
+    // The end's own cell is the last of the output, not the first after it.
+    bool filled = false;
+    std::optional<int32_t> status;
+  };
+  // Where an entry is now.
+  struct Place {
+    const Entry* entry;
+    GhosttyPointCoordinate typed;
+    uint32_t row, lastRow;
+    GhosttyPointCoordinate output;
+  };
+
   Tracked track(GhosttyPointTag tag, uint16_t x, uint32_t y) const;
+  Tracked trackCursor() const;
   std::optional<GhosttyPointCoordinate> position(const Tracked& mark) const;
   std::string text(GhosttyPointCoordinate from, GhosttyPointCoordinate to) const;
   std::string text(const GhosttySelection& selection) const;
+  std::string typedText(const Place& place) const;
   std::string lineBefore(GhosttyPointCoordinate at) const;
+  GhosttyCell cell(GhosttyPointCoordinate at, GhosttyStyle* style = nullptr) const;
+  bool isInput(GhosttyPointCoordinate at) const;
   bool rowFlag(uint32_t row, GhosttyRowData flag) const;
   uint32_t firstRow(uint32_t row) const;
   uint32_t lastRow(uint32_t row) const;
+  uint16_t lastColumn() const { return get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1; }
   GhosttyPointCoordinate cursor() const;
-  std::vector<GhosttyPointCoordinate> entered() const;
   bool echoed(GhosttyPointCoordinate at) const;
-  uint32_t endRow(const std::vector<GhosttyPointCoordinate>& marks, size_t command) const;
+  bool shows(const Entry& entry, GhosttyPointCoordinate at) const;
+  bool atPromptLike(GhosttyPointCoordinate typed) const;
+  uint32_t rowsAbove(const std::vector<Place>& places) const;
+  std::vector<Place> places() const;
+  // The newest entry that is a command.
+  std::optional<GhosttyPointCoordinate> newest() const;
+  // Just past the output.
+  GhosttyPointCoordinate end(const std::vector<Place>& places, size_t command) const;
   void configure();
   void submit();
   bool typedElsewhere() const;
+  void shellReported(const GhosttyTerminalSemanticPrompt& event);
+  void endCommand(std::optional<int32_t> status);
 
   template <typename T>
   T get(GhosttyTerminalData key) const {
@@ -97,8 +139,14 @@ class Terminal {
   }
 
   GhosttyTerminal terminal_ = nullptr;
-  std::vector<Tracked> marks_;
+  std::vector<Entry> entries_;
   Tracked typing_;
+  // What the shell has reported about the prompt on screen.
+  Entry next_;
+  bool secondary_ = false;
+  // Whether a command that the shell marked is running.
+  bool running_ = false;
+  bool marked_ = false;
   uint16_t typingColumn_ = 0;
   bool pasting_ = false;
 };

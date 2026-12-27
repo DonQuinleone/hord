@@ -1,0 +1,48 @@
+# Hord points ZDOTDIR here so that zsh can mark where each prompt, command and
+# output begins (OSC 133). It hands over to your own files at once.
+if (( ${+HORD_ZDOTDIR} )); then
+  ZDOTDIR=$HORD_ZDOTDIR
+  unset HORD_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+if [[ -r ${ZDOTDIR:-$HOME}/.zshenv ]]; then source ${ZDOTDIR:-$HOME}/.zshenv; fi
+
+if [[ -o interactive ]]; then
+  __hord_precmd() {
+    local last=$?
+    builtin print -n "\e]133;D;$last\a"
+    # Stay last, because other hooks may set the prompt afresh each time.
+    if [[ ${precmd_functions[-1]} != __hord_prompt ]]; then
+      precmd_functions=(${precmd_functions:#__hord_prompt} __hord_prompt)
+    fi
+    return $last
+  }
+  __hord_prompt() {
+    if [[ $PS1 != *'133;A'* ]]; then PS1=$'%{\e]133;A\a%}'$PS1$'%{\e]133;B\a%}'; fi
+    if [[ $PS2 != *'133;A'* ]]; then PS2=$'%{\e]133;A;k=s\a%}'$PS2$'%{\e]133;B\a%}'; fi
+    local name
+    for name in RPS1 RPROMPT; do
+      if [[ -n ${(P)name-} && ${(P)name} != *'133;P'* ]]; then
+        : ${(P)name::=$'%{\e]133;P;k=r\a%}'${(P)name}$'%{\e]133;B\a%}'}
+      fi
+    done
+    # zsh prints this after output that has no new line at its end.
+    if [[ ${PROMPT_EOL_MARK-} != *'133;D'* ]]; then
+      PROMPT_EOL_MARK=$'%{\e]133;D;%?\a%}'${PROMPT_EOL_MARK-'%B%S%#%s%b'}
+    fi
+  }
+  __hord_preexec() { builtin print -n '\e]133;C\a'; }
+
+  # Your own files run after this one, so set up at the first prompt.
+  __hord_start() {
+    local last=$?
+    precmd_functions=(__hord_precmd ${precmd_functions:#__hord_start} __hord_prompt)
+    preexec_functions+=(__hord_preexec)
+    unfunction __hord_start
+    __hord_prompt
+    return $last
+  }
+  typeset -ga precmd_functions preexec_functions
+  precmd_functions+=(__hord_start)
+fi

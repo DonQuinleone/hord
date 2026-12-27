@@ -23,6 +23,8 @@ constexpr int kConnectInterval = 20;
 constexpr qint64 kWorthMentioning = 5000;
 constexpr int kLookEvery = 100;
 
+Session* sessionOf(void* terminal) { return static_cast<Session*>(static_cast<Terminal*>(terminal)->owner); }
+
 }  // namespace
 
 QString Session::runDirectory() {
@@ -32,6 +34,11 @@ QString Session::runDirectory() {
 #else
   return QStandardPaths::writableLocation(QStandardPaths::RuntimeLocation) + "/hord";
 #endif
+}
+
+QString Session::scriptDirectory() {
+  if (qEnvironmentVariableIsSet("HORD_HOME")) return Settings::directory() + "/shell";
+  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/hord/shell";
 }
 
 Session::Session(Spec spec, Settings* settings, QObject* parent)
@@ -64,7 +71,6 @@ Session::Session(Spec spec, Settings* settings, QObject* parent)
 
 Session::~Session() {
   socket_.disconnect(this);
-  if (terminal_) ghostty_terminal_set(terminal_->handle(), GHOSTTY_TERMINAL_OPT_USERDATA, nullptr);
 }
 
 QString Session::socketPath() const { return runDirectory() + "/" + spec_.id; }
@@ -103,12 +109,14 @@ void Session::attach() {
   socket_.connectToServer(socketPath());
 }
 
-QStringList Session::program() const {
+QStringList Session::program(QProcessEnvironment& environment) const {
   const auto shell = userShell();
-  if (spec_.kind == "shell") return {shell, "-l"};
+  if (spec_.kind == "shell") return settings_->markCommands() ? markedShell(scriptDirectory(), environment) : QStringList{shell, "-l"};
   // The login shell sets up PATH and the SSH agent, which an app started from
   // the desktop does not have.
-  const auto command = spec_.kind == "ssh" ? "ssh " + spec_.command : spec_.command;
+  const auto command = spec_.kind != "ssh"                                 ? spec_.command
+                       : settings_->markedHosts().contains(spec_.command) ? "ssh -t " + spec_.command + " " + markedRemoteShell()
+                                                                          : "ssh " + spec_.command;
   return {shell, "-l", "-i", "-c", "exec " + command};
 }
 
@@ -122,12 +130,12 @@ void Session::launch() {
   QFile::remove(socketPath());
   QProcess host;
   host.setProgram(QCoreApplication::applicationDirPath() + "/hord-host");
-  host.setArguments((spec_.kind == "ssh" ? QStringList{"--remote"} : QStringList()) + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + program());
   const QFileInfo folder(spec_.folder);
   host.setWorkingDirectory(folder.isDir() ? spec_.folder : QDir::homePath());
   auto environment = QProcessEnvironment::systemEnvironment();
   if (!environment.contains("LANG") && !environment.contains("LC_ALL")) environment.insert("LANG", QLocale::system().name() + ".UTF-8");
   environment.remove("HORD_HOME");
+  host.setArguments((spec_.kind == "ssh" ? QStringList{"--remote"} : QStringList()) + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + program(environment));
   host.setProcessEnvironment(environment);
   host.setStandardInputFile(QProcess::nullDevice());
   host.setStandardOutputFile(QProcess::nullDevice());
@@ -272,27 +280,27 @@ void Session::handle(Frame type, std::string_view body) {
 void Session::listen() {
   auto* handle = terminal_->handle();
   terminal_->setColours(settings_->terminalColours());
-  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_USERDATA, this);
+  terminal_->owner = this;
   const GhosttyTerminalTitleChangedFn title = [](GhosttyTerminal, void* self) {
-    emit static_cast<Session*>(self)->titleChanged();
+    emit sessionOf(self)->titleChanged();
   };
   const GhosttyTerminalBellFn bell = [](GhosttyTerminal, void* self) {
-    auto* session = static_cast<Session*>(self);
+    auto* session = sessionOf(self);
     if (session->spec_.kind == "tool") session->setState(tr("Waiting"));
     else if (!session->current_) session->setState(tr("Bell"));
   };
   const GhosttyTerminalDesktopNotificationFn notify = [](GhosttyTerminal, void* self,
                                                          const GhosttyTerminalDesktopNotification*) {
-    static_cast<Session*>(self)->setState(tr("Waiting"));
+    sessionOf(self)->setState(tr("Waiting"));
   };
   const GhosttyTerminalClipboardWriteFn copy = [](GhosttyTerminal, void* self, const GhosttyClipboardWrite* write) {
     // Only the terminal in front of you may change your clipboard.
-    const bool allowed = static_cast<Session*>(self)->current_;
+    const bool allowed = sessionOf(self)->current_;
     auto result = allowed ? GHOSTTY_CLIPBOARD_WRITE_RESULT_UNSUPPORTED : GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
     for (size_t i = 0; allowed && i < write->contents_len; ++i) {
       const auto& content = write->contents[i];
       if (!QByteArrayView(content.mime.ptr, content.mime.len).startsWith("text/plain")) continue;
-      emit static_cast<Session*>(self)->clipboard(QString::fromUtf8(reinterpret_cast<const char*>(content.data.ptr), content.data.len));
+      emit sessionOf(self)->clipboard(QString::fromUtf8(reinterpret_cast<const char*>(content.data.ptr), content.data.len));
       result = GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS;
       break;
     }

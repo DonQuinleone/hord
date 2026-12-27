@@ -30,6 +30,12 @@ Pasting text that would run at once asks first, unless the shell can tell a past
 
 Cmd+J lists every command with the length of its output. Type to filter, and press Return to go to one.
 
+### How Hord knows where output ends
+
+bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. Set `"markCommands": false` to turn this off.
+
+For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make a host exact as well, add what you type after `ssh` to `"markedHosts"`. Hord then sends the script along with each connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
+
 ## Command mode
 
 Ctrl+Shift+Space enters command mode, where single keys move and copy. What the keys are depends on the shortcut set.
@@ -128,6 +134,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "lightTheme": "Hord Light",
   "keymap": "vim",
   "keepRunning": true,
+  "markCommands": true,
+  "markedHosts": ["admin@web1.example.com"],
   "showProjects": true,
   "compactProjects": false,
   "projectWidth": 13.5,

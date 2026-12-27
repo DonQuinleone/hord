@@ -273,20 +273,20 @@ void TerminalView::choose(int first, int last) {
   last_ = std::clamp(last, first_, count - 1);
   clearTextSelection();
   const auto& terminal = *session_->terminal();
-  const auto list = terminal.commands();
   // Show the end being moved, with its command line at the top if the whole
   // of it does not fit.
   const auto focus = size_t(extending_ && anchor_ == first_ ? last_ : first_);
+  const auto command = terminal.commands(focus, 1).front();
   GhosttyTerminalScrollbar bar{};
   ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
-  const size_t top = list[focus].row, end = terminal.endRow(focus);
+  const size_t top = command.row, end = command.endRow;
   if (top < bar.offset || end - top >= bar.len) {
     scrollToRow(top);
   } else if (end > bar.offset + bar.len) {
     scrollToRow(end - bar.len);
   }
   if (QAccessible::isActive()) {
-    QAccessibleAnnouncementEvent spoken(this, QString::fromStdString(list[focus].text) + ", " + lineCount(lineCountOf(terminal, focus)));
+    QAccessibleAnnouncementEvent spoken(this, QString::fromStdString(command.text) + ", " + lineCount(lineCountOf(terminal, focus)));
     QAccessible::updateAccessibility(&spoken);
   }
   redraw();
@@ -324,10 +324,8 @@ void TerminalView::leaveSelection() {
 QVariantList TerminalView::commands() const {
   QVariantList result;
   if (!handle()) return result;
-  const auto& terminal = *session_->terminal();
-  const auto list = terminal.commands();
-  for (size_t i = 0; i < list.size(); ++i) {
-    result.append(QVariantMap{{"text", QString::fromStdString(list[i].text)}, {"lines", lineCountOf(terminal, i)}});
+  for (const auto& command : session_->terminal()->commands()) {
+    result.append(QVariantMap{{"text", QString::fromStdString(command.text)}, {"lines", int(command.endRow - command.lastRow) - 1}});
   }
   return result;
 }
@@ -759,15 +757,13 @@ void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColo
   qint64 bandTop = -1, bandEnd = -1, offset = 0;
   std::vector<hord::Command> chosen;
   if (first_ >= 0) {
-    const auto& terminal = *session_->terminal();
-    const auto list = terminal.commands();
-    if (size_t(last_) < list.size()) {
+    chosen = session_->terminal()->commands(size_t(first_), size_t(last_ - first_) + 1);
+    if (!chosen.empty()) {
       GhosttyTerminalScrollbar bar{};
       ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
       offset = qint64(bar.offset);
-      bandTop = qint64(list[size_t(first_)].row) - offset;
-      bandEnd = qint64(terminal.endRow(size_t(last_))) - offset;
-      chosen.assign(list.begin() + first_, list.begin() + last_ + 1);
+      bandTop = qint64(chosen.front().row) - offset;
+      bandEnd = qint64(chosen.back().endRow) - offset;
     }
   }
 

@@ -55,6 +55,8 @@ struct Host {
   explicit Host(const Size& initial) : terminal(initial.columns, initial.rows), size(initial) {}
 };
 
+Host* hostOf(void* terminal) { return static_cast<Host*>(static_cast<Terminal*>(terminal)->owner); }
+
 void nonBlocking(int fd) {
   fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
   fcntl(fd, F_SETFD, FD_CLOEXEC);
@@ -283,20 +285,20 @@ int main(int argc, char** argv) {
   std::signal(SIGHUP, SIG_IGN);
   nonBlocking(host.pty);
 
-  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_USERDATA, &host);
+  host.terminal.owner = &host;
   const GhosttyTerminalWritePtyFn reply = [](GhosttyTerminal, void* userdata, const uint8_t* data, size_t length) {
-    static_cast<Host*>(userdata)->toPty.append(reinterpret_cast<const char*>(data), length);
+    hostOf(userdata)->toPty.append(reinterpret_cast<const char*>(data), length);
   };
   ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(reply));
 
   const GhosttyTerminalSizeFn sizeReport = [](GhosttyTerminal, void* userdata, GhosttySizeReportSize* out) {
-    const Size& size = static_cast<Host*>(userdata)->size;
+    const Size& size = hostOf(userdata)->size;
     *out = {size.rows, size.columns, size.cellWidth, size.cellHeight};
     return true;
   };
   ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_SIZE, reinterpret_cast<const void*>(sizeReport));
   const GhosttyTerminalColorSchemeFn scheme = [](GhosttyTerminal, void* userdata, GhosttyColorScheme* out) {
-    *out = static_cast<Host*>(userdata)->dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT;
+    *out = hostOf(userdata)->dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT;
     return true;
   };
   ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, reinterpret_cast<const void*>(scheme));

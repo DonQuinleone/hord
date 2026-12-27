@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QQmlEngine>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -36,6 +37,8 @@ void writeFile(const QString& path, const QByteArray& text, bool program = false
   file.write(text);
   if (program) file.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
 }
+
+const QString kSystemPath = qEnvironmentVariable("PATH");
 
 // The whole app, as main() puts it together.
 struct App {
@@ -114,6 +117,54 @@ while [ -e "$HOME/wait" ]; do sleep 0.02; done
 echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
 )json", true);
     writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"]})");
+  }
+
+  // Each shell has a prompt of two lines, and runs both here and at the far end
+  // of an SSH connection.
+  void marksCommandsInRealShells() {
+    const auto home = home_.path();
+    writeFile(home + "/.bash_profile", "PROMPT_COMMAND='last=$?'\nPS1='\\[\\e[35m\\]user ~\\[\\e[0m\\]\\nfar> '\n");
+    writeFile(home + "/.zshrc", "PROMPT=$'%F{magenta}user ~%f\\nfar> '\nRPROMPT=right\n");
+    QDir().mkpath(home + "/.config/fish");
+    writeFile(home + "/.config/fish/config.fish",
+              "function fish_prompt; set_color magenta; echo 'user ~'; set_color normal; echo -n 'far> '; end\nfunction fish_greeting; end\n");
+    writeFile(home + "/bin/ssh", "#!/bin/sh\nshift 2\nSHELL=$FAR exec \"$FAR\" -c \"$*\"\n", true);
+    writeFile(home + "/settings.json", R"({"markedHosts": ["far.example.com"]})");
+    for (const QString name : {"bash", "zsh", "fish"}) {
+      const auto shell = QStandardPaths::findExecutable(name, kSystemPath.split(':'));
+      if (shell.isEmpty()) continue;
+      const auto real = qgetenv("SHELL");
+      for (const bool remote : {false, true}) {
+        qInfo() << name << (remote ? "over ssh" : "here");
+        qputenv(remote ? "FAR" : "SHELL", shell.toUtf8());
+        if (remote) qputenv("SHELL", real);
+        App app;
+        if (remote) app.workspace.openHost({"far", {}, "far.example.com"});
+        else if (!app.workspace.current()) app.workspace.newShell();
+        QTRY_VERIFY(app.atPrompt());
+        app.run("printf 'one\\ntwo'");
+        app.run("cd /");
+        app.run("sh -c 'exit 3'");
+        app.run("echo 'cost in far> '");
+        const auto commands = app.terminal()->commands();
+        QCOMPARE(commands.size(), 4u);
+        QCOMPARE(commands[0].text, "printf 'one\\ntwo'");
+        QCOMPARE(app.terminal()->output(0), "one\ntwo");
+        QCOMPARE(app.terminal()->output(0, true).substr(0, 12), "user ~\nfar> ");
+        QCOMPARE(app.terminal()->output(1), "");
+        QCOMPARE(commands[2].status.value_or(-1), 3);
+        QCOMPARE(commands[3].status.value_or(-1), 0);
+        QCOMPARE(app.terminal()->output(3), "cost in far>");
+        app.type("sleep 5");
+        app.key(Qt::Key_Return);
+        QTRY_VERIFY(app.terminal()->busy());
+        app.key(Qt::Key_C, kCtrl);
+        QTRY_VERIFY(app.atPrompt());
+        QCOMPARE(app.terminal()->commandCount(), 5u);
+        while (app.workspace.current()) app.workspace.closeTerminal();
+      }
+      qputenv("SHELL", real);
+    }
   }
 
   void jumpsAndCopies() {
