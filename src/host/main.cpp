@@ -4,6 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
+#include <iterator>
+#include <memory>
 #include <string>
 
 #include <fcntl.h>
@@ -35,7 +38,7 @@ constexpr size_t kMaxOutputFrame = 1024 * 1024;
 constexpr size_t kMaxBacklog = 4 * 1024 * 1024;
 
 struct Host {
-  Terminal terminal;
+  std::unique_ptr<Terminal> terminal;
   std::string path;
   int pty = -1;
   int listener = -1;
@@ -52,7 +55,6 @@ struct Host {
   FrameReader reader;
   ImageFiles images;
 
-  explicit Host(const Size& initial) : terminal(initial.columns, initial.rows), size(initial) {}
 };
 
 Host* hostOf(void* terminal) { return static_cast<Host*>(static_cast<Terminal*>(terminal)->owner); }
@@ -97,6 +99,22 @@ bool drain(int fd, std::string& bytes) {
   return open;
 }
 
+// The terminal as it was saved, ready for a new program, or an empty one.
+std::unique_ptr<Terminal> restore(const std::string& history, const Size& size) {
+  std::ifstream file(history, std::ios::binary);
+  const std::string saved(std::istreambuf_iterator<char>(file), {});
+  try {
+    if (auto terminal = decodeState(saved)) {
+      terminal->settle();
+      terminal->resize(size.columns, size.rows, size.cellWidth, size.cellHeight);
+      return terminal;
+    }
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "hord-host: %s\n", error.what());
+  }
+  return std::make_unique<Terminal>(size.columns, size.rows);
+}
+
 void dropClient(Host& host) {
   if (host.client < 0) return;
   close(host.client);
@@ -109,7 +127,7 @@ void dropClient(Host& host) {
 void handle(Host& host, Frame type, std::string_view body) {
   switch (type) {
     case Frame::Input:
-      host.terminal.noteInput(body);
+      host.terminal->noteInput(body);
       host.toPty.append(body);
       appendFrame(host.toClient, Frame::Input, body);
       break;
@@ -119,7 +137,7 @@ void handle(Host& host, Frame type, std::string_view body) {
     case Frame::Resize: {
       Size size;
       if (!decodeSize(body, size)) break;
-      host.terminal.resize(size.columns, size.rows, size.cellWidth, size.cellHeight);
+      host.terminal->resize(size.columns, size.rows, size.cellWidth, size.cellHeight);
       winsize window{size.rows, size.columns, static_cast<unsigned short>(size.columns * size.cellWidth),
                      static_cast<unsigned short>(size.rows * size.cellHeight)};
       ioctl(host.pty, TIOCSWINSZ, &window);
@@ -131,7 +149,7 @@ void handle(Host& host, Frame type, std::string_view body) {
       Colours colours;
       if (!decodeColours(body, colours)) break;
       host.dark = colours.dark;
-      host.terminal.setColours(colours);
+      host.terminal->setColours(colours);
       break;
     }
     case Frame::Keep:
@@ -190,7 +208,7 @@ void run(Host& host) {
         const std::string_view bytes(buffer, static_cast<size_t>(n));
         // A picture's name means nothing here when the program is on another host.
         const auto output = host.remote ? std::string(bytes) : host.images.feed(bytes);
-        host.terminal.write({reinterpret_cast<const uint8_t*>(output.data()), output.size()});
+        host.terminal->write({reinterpret_cast<const uint8_t*>(output.data()), output.size()});
         for (size_t at = 0; host.client >= 0 && at < output.size(); at += kMaxOutputFrame) {
           appendFrame(host.toClient, Frame::Output, std::string_view(output).substr(at, kMaxOutputFrame));
         }
@@ -210,7 +228,8 @@ void run(Host& host) {
         nonBlocking(next);
         host.client = next;
         host.attached = true;
-        appendFrame(host.toClient, Frame::State, encodeState(host.terminal));
+        appendFrame(host.toClient, Frame::Program, encodeNumber(static_cast<uint32_t>(host.child)));
+        appendFrame(host.toClient, Frame::State, encodeState(*host.terminal));
       }
     }
     if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
@@ -235,15 +254,21 @@ void run(Host& host) {
 
 }  // namespace
 
-// hord-host [--remote] SOCKET COLUMNS ROWS PROGRAM [ARGUMENT...]
+// hord-host [--remote] [--history FILE] SOCKET COLUMNS ROWS PROGRAM [ARGUMENT...]
 int main(int argc, char** argv) {
-  const bool remote = argc > 1 && std::string_view(argv[1]) == "--remote";
-  if (remote) {
-    --argc;
-    ++argv;
+  bool remote = false;
+  std::string history;
+  for (; argc > 1 && std::string_view(argv[1]).starts_with("--"); --argc, ++argv) {
+    if (std::string_view(argv[1]) == "--remote") {
+      remote = true;
+    } else if (std::string_view(argv[1]) == "--history" && argc > 2) {
+      history = argv[2];
+      --argc;
+      ++argv;
+    }
   }
   if (argc < 5) {
-    std::fprintf(stderr, "usage: hord-host [--remote] socket columns rows program [argument...]\n");
+    std::fprintf(stderr, "usage: hord-host [--remote] [--history file] socket columns rows program [argument...]\n");
     return 2;
   }
   const std::string path = argv[1];
@@ -253,7 +278,9 @@ int main(int argc, char** argv) {
   if (size.columns == 0 || size.rows == 0) return 2;
 
   installPngDecoder();
-  Host host(size);
+  Host host;
+  host.size = size;
+  host.terminal = restore(history, size);
   host.remote = remote;
   host.path = path;
   host.listener = listenOn(path);
@@ -285,23 +312,23 @@ int main(int argc, char** argv) {
   std::signal(SIGHUP, SIG_IGN);
   nonBlocking(host.pty);
 
-  host.terminal.owner = &host;
+  host.terminal->owner = &host;
   const GhosttyTerminalWritePtyFn reply = [](GhosttyTerminal, void* userdata, const uint8_t* data, size_t length) {
     hostOf(userdata)->toPty.append(reinterpret_cast<const char*>(data), length);
   };
-  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(reply));
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(reply));
 
   const GhosttyTerminalSizeFn sizeReport = [](GhosttyTerminal, void* userdata, GhosttySizeReportSize* out) {
     const Size& size = hostOf(userdata)->size;
     *out = {size.rows, size.columns, size.cellWidth, size.cellHeight};
     return true;
   };
-  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_SIZE, reinterpret_cast<const void*>(sizeReport));
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_SIZE, reinterpret_cast<const void*>(sizeReport));
   const GhosttyTerminalColorSchemeFn scheme = [](GhosttyTerminal, void* userdata, GhosttyColorScheme* out) {
     *out = hostOf(userdata)->dark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT;
     return true;
   };
-  ghostty_terminal_set(host.terminal.handle(), GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, reinterpret_cast<const void*>(scheme));
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, reinterpret_cast<const void*>(scheme));
 
   run(host);
   return 0;

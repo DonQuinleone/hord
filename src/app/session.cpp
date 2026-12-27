@@ -4,11 +4,15 @@
 
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <libproc.h>
+#endif
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QLocale>
 #include <QProcess>
+#include <QSaveFile>
 #include <QStandardPaths>
 #include <utility>
 
@@ -22,6 +26,16 @@ constexpr int kConnectAttempts = 100;
 constexpr int kConnectInterval = 20;
 constexpr qint64 kWorthMentioning = 5000;
 constexpr int kLookEvery = 100;
+
+QString folderOf(uint32_t process) {
+#ifdef __APPLE__
+  proc_vnodepathinfo info{};
+  if (proc_pidinfo(static_cast<int>(process), PROC_PIDVNODEPATHINFO, 0, &info, sizeof info) != sizeof info) return {};
+  return QFile::decodeName(info.pvi_cdir.vip_path);
+#else
+  return QFile::symLinkTarget("/proc/" + QString::number(process) + "/cwd");
+#endif
+}
 
 Session* sessionOf(void* terminal) { return static_cast<Session*>(static_cast<Terminal*>(terminal)->owner); }
 
@@ -39,6 +53,11 @@ QString Session::runDirectory() {
 QString Session::scriptDirectory() {
   if (qEnvironmentVariableIsSet("HORD_HOME")) return Settings::directory() + "/shell";
   return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/hord/shell";
+}
+
+QString Session::historyDirectory() {
+  if (qEnvironmentVariableIsSet("HORD_HOME")) return Settings::directory() + "/history";
+  return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/hord/history";
 }
 
 Session::Session(Spec spec, Settings* settings, QObject* parent)
@@ -80,9 +99,26 @@ void Session::start() {
   if (!started_ || ended_) begin();
 }
 
-void Session::reconnect() {
+bool Session::reconnect() {
   mayLaunch_ = false;
   begin();
+  return started_ && !ended_;
+}
+
+void Session::saveHistory() const {
+  if (!terminal_) return;
+  QDir().mkpath(historyDirectory());
+  QFile::setPermissions(historyDirectory(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+  QSaveFile file(historyPath());
+  if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner)) return;
+  const auto state = encodeState(*terminal_);
+  file.write(state.data(), static_cast<qint64>(state.size()));
+  file.commit();
+}
+
+QString Session::folder() const {
+  const auto now = spec_.kind == "ssh" || ended_ || !program_ ? QString() : folderOf(program_);
+  return now.isEmpty() ? spec_.folder : now;
 }
 
 void Session::begin() {
@@ -109,7 +145,7 @@ void Session::attach() {
   socket_.connectToServer(socketPath());
 }
 
-QStringList Session::program(QProcessEnvironment& environment) const {
+QStringList Session::arguments(QProcessEnvironment& environment) const {
   const auto shell = userShell();
   if (spec_.kind == "shell") return settings_->markCommands() ? markedShell(scriptDirectory(), environment) : QStringList{shell, "-l"};
   // The login shell sets up PATH and the SSH agent, which an app started from
@@ -135,7 +171,10 @@ void Session::launch() {
   auto environment = QProcessEnvironment::systemEnvironment();
   if (!environment.contains("LANG") && !environment.contains("LC_ALL")) environment.insert("LANG", QLocale::system().name() + ".UTF-8");
   environment.remove("HORD_HOME");
-  host.setArguments((spec_.kind == "ssh" ? QStringList{"--remote"} : QStringList()) + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + program(environment));
+  QStringList options;
+  if (spec_.kind == "ssh") options << "--remote";
+  if (std::exchange(restores_, false) && QFile::exists(historyPath())) options << "--history" << historyPath();
+  host.setArguments(options + QStringList{socketPath(), QString::number(size_.columns), QString::number(size_.rows)} + arguments(environment));
   host.setProcessEnvironment(environment);
   host.setStandardInputFile(QProcess::nullDevice());
   host.setStandardOutputFile(QProcess::nullDevice());
@@ -213,6 +252,7 @@ void Session::close() {
     write(Frame::End, {});
     socket_.flush();
   }
+  QFile::remove(historyPath());
 }
 
 void Session::receive() {
@@ -268,6 +308,9 @@ void Session::handle(Frame type, std::string_view body) {
         asking_ = false;
         if (asked_ != size_) askForSize();
       }
+      break;
+    case Frame::Program:
+      program_ = decodeNumber(body);
       break;
     case Frame::Exit:
       finish();

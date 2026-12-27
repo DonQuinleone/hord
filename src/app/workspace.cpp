@@ -22,6 +22,8 @@ const QList<Tool> kKnownTools = {
     {"Gemini CLI", "gemini", "gemini"},  {"Copilot CLI", "tool", "copilot"}, {"Aider", "tool", "aider"},
 };
 
+QString fullPath(const QString& path) { return path.startsWith("~") ? QDir::homePath() + path.mid(1) : path; }
+
 QString newId() { return QString::number(QRandomGenerator::system()->generate64(), 36); }
 
 }  // namespace
@@ -32,10 +34,6 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   save_.setInterval(kSaveAfter);
   connect(&save_, &QTimer::timeout, this, &Workspace::save);
   load();
-  if (projects_.empty()) {
-    projects_.push_back({.name = tr("Home"), .colour = 0, .folder = {}, .sessions = {}});
-    newShell();
-  }
   findTools();
   refreshHosts();
   inventories_ = settings_->ansible();
@@ -88,14 +86,19 @@ void Workspace::openPreferredTool() {
   openTool(preferred == all.end() ? all.first() : *preferred);
 }
 
-Workspace::~Workspace() { save(); }
+Workspace::~Workspace() {
+  save();
+  if (readable_) saveHistory();
+}
 
 void Workspace::load() {
   QFile file(path());
-  if (!file.open(QIODevice::ReadOnly)) return;
-  const auto document = QJsonDocument::fromJson(file.readAll());
-  readable_ = document.isObject();
-  const auto root = document.object();
+  QJsonObject root;
+  if (file.open(QIODevice::ReadOnly)) {
+    const auto document = QJsonDocument::fromJson(file.readAll());
+    readable_ = document.isObject();
+    root = document.object();
+  }
   for (const auto& value : root["projects"].toArray()) {
     const auto stored = value.toObject();
     projects_.push_back({.name = stored["name"].toString(),
@@ -109,20 +112,85 @@ void Workspace::load() {
       const auto id = t["id"].toString();
       adopt(projects_.back(), {id.isEmpty() || id.contains('/') ? newId() : id, t["name"].toString(),
                                t["kind"].toString("shell"), t["icon"].toString("shell"), t["command"].toString(),
-                               stored["folder"].toString()});
+                               t["folder"].toString(stored["folder"].toString())});
     }
   }
-  if (projects_.empty()) return;
-  project_ = qMin<size_t>(root["project"].toInt(), projects_.size() - 1);
-  if (root.contains("terminal")) project().open = static_cast<size_t>(qMax(0, root["terminal"].toInt()));
-  // Terminals that were left running reconnect, whatever the setting is now.
+  window_ = root["window"].toObject();
+  project_ = static_cast<size_t>(qMax(0, root["project"].toInt()));
+  if (project_ < projects_.size() && root.contains("terminal")) project().open = static_cast<size_t>(qMax(0, root["terminal"].toInt()));
+
+  // Terminals that were left running come back whatever the settings are now.
   // The rest start when they are opened.
+  const auto opens = settings_->opens();
   for (auto& p : projects_) {
-    for (auto& s : p.sessions) s->reconnect();
+    const auto* open = p.open < p.sessions.size() ? p.sessions[p.open].get() : nullptr;
+    std::erase_if(p.sessions, [&](const auto& s) {
+      if (s->reconnect()) return false;
+      s->restoreHistory();
+      return opens != "terminals";
+    });
+    const auto found = std::find_if(p.sessions.begin(), p.sessions.end(), [&](const auto& s) { return s.get() == open; });
+    p.open = found == p.sessions.end() ? 0 : static_cast<size_t>(found - p.sessions.begin());
   }
+  if (opens == "home" || opens == "chosen") {
+    std::vector<Project> chosen;
+    for (const auto& value : opens == "chosen" ? settings_->startProjects() : QJsonArray()) {
+      const auto wanted = value.toObject();
+      const auto name = wanted["name"].toString();
+      Project project{.name = name, .colour = qBound(0, wanted["colour"].toInt(), kColours - 1), .folder = fullPath(wanted["folder"].toString()), .sessions = {}};
+      const auto known = std::find_if(projects_.begin(), projects_.end(), [&](const Project& p) { return p.name == name; });
+      if (known != projects_.end()) {
+        project.sessions = std::move(known->sessions);
+        project.open = known->open;
+        projects_.erase(known);
+      }
+      chosen.push_back(std::move(project));
+    }
+    for (auto& p : projects_) {
+      if (!p.sessions.empty()) chosen.push_back(std::move(p));
+    }
+    projects_ = std::move(chosen);
+    project_ = 0;
+  }
+  if (projects_.empty()) {
+    projects_.push_back({.name = tr("Home"), .colour = 0, .folder = {}, .sessions = {}});
+    project_ = 0;
+    return newShell();
+  }
+  project_ = qMin(project_, projects_.size() - 1);
   if (auto* session = current()) {
     session->setCurrent(true);
     session->start();
+  }
+}
+
+void Workspace::setWindow(const QJsonObject& window) {
+  if (window_ == window) return;
+  window_ = window;
+  save_.start();
+}
+
+void Workspace::startWithTheseProjects() {
+  QJsonArray projects;
+  for (const auto& p : projects_) projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}});
+  settings_->setStartProjects(projects);
+}
+
+// Saved output lasts only as long as the terminals it belongs to, and the
+// setting that asks for it.
+void Workspace::saveHistory() const {
+  QStringList kept;
+  if (settings_->opens() == "terminals") {
+    for (const auto& p : projects_) {
+      for (const auto& s : p.sessions) {
+        s->saveHistory();
+        kept.append(s->id());
+      }
+    }
+  }
+  const QDir directory(Session::historyDirectory());
+  for (const auto& name : directory.entryList(QDir::Files | QDir::Hidden)) {
+    if (!kept.contains(name)) QFile::remove(directory.filePath(name));
   }
 }
 
@@ -139,13 +207,13 @@ void Workspace::save() const {
     QJsonArray terminals;
     for (const auto& s : p.sessions) {
       const auto& spec = s->spec();
-      terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}});
+      terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}, {"folder", s->folder()}});
     }
     projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"open", int(p.open)}, {"collapsed", p.collapsed}, {"terminals", terminals}});
   }
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly)) return;
-  file.write(QJsonDocument(QJsonObject{{"projects", projects}, {"project", int(project_)}}).toJson());
+  file.write(QJsonDocument(QJsonObject{{"projects", projects}, {"project", int(project_)}, {"window", window_}}).toJson());
   file.commit();
 }
 
@@ -278,8 +346,7 @@ void Workspace::setProjectColour(int colour, int row) {
 }
 
 void Workspace::setProjectFolder(const QString& folder, int row) {
-  auto path = folder.trimmed();
-  if (path.startsWith("~")) path.replace(0, 1, QDir::homePath());
+  const auto path = fullPath(folder.trimmed());
   if (!path.isEmpty() && !QFileInfo(path).isDir()) return emit message(tr("No folder: %1").arg(folder));
   auto& changed = projects_[at(row).project];
   changed.folder = path;

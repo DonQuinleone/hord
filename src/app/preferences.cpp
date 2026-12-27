@@ -37,12 +37,55 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        tr("General"),
        "gearshape",
        {
+           {.id = "opens",
+            .title = tr("When Hord opens"),
+            .kind = Choice,
+            .get = [=] { return settings->opens(); },
+            .set = [=](const QVariant& value) { settings->setOpens(value.toString()); },
+            .options = options({{"home", tr("Home only")},
+                                {"projects", tr("Projects from last time")},
+                                {"terminals", tr("Projects and terminals from last time")},
+                                {"chosen", tr("Projects I choose")}})},
+           {.id = "start-projects",
+            .title = tr("Projects I choose"),
+            .kind = List,
+            .rows =
+                [=] {
+                  QList<Row> result;
+                  for (const auto& project : settings->startProjects()) result.append({project.toObject()["name"].toString(), project.toObject()["folder"].toString()});
+                  return result;
+                },
+            .fields = {{tr("Name")}, {tr("Folder for new terminals")}},
+            .add = [=](const QStringList& values) { return settings->addStartProject(values.value(0), values.value(1)); },
+            .remove = [=](int row) { settings->removeStartProject(row); },
+            .applies = [=] { return settings->opens() == "chosen"; }},
+           {.id = "use-open-projects",
+            .title = tr("Use Open Projects"),
+            .kind = Button,
+            .set = [=](const QVariant&) { workspace->startWithTheseProjects(); },
+            .applies = [=] { return settings->opens() == "chosen"; }},
+           {.id = "window",
+            .title = tr("Window"),
+            .kind = Choice,
+            .get = [=] { return settings->window(); },
+            .set = [=](const QVariant& value) { settings->setWindow(value.toString()); },
+            .options = options({{"last", tr("As I left it")}, {"maximised", tr("Maximised")}, {"full-screen", tr("Full screen")}})},
            {.id = "keep-running",
             .title = tr("When Hord closes"),
             .kind = Choice,
             .get = [=] { return settings->keepRunning() ? "keep" : "end"; },
             .set = [=](const QVariant& value) { settings->setKeepRunning(value == "keep"); },
             .options = options({{"end", tr("End terminals")}, {"keep", tr("Keep terminals running")}})},
+           {.id = "hold-to-quit",
+            .title = tr("Hold the shortcut to quit"),
+            .kind = Switch,
+            .get = [=] { return settings->holdToQuit(); },
+            .set = [=](const QVariant& value) { settings->setHoldToQuit(value.toBool()); }},
+           {.id = "hold-to-close",
+            .title = tr("Hold the shortcut to close a terminal"),
+            .kind = Switch,
+            .get = [=] { return settings->holdToClose(); },
+            .set = [=](const QVariant& value) { settings->setHoldToClose(value.toBool()); }},
            {.id = "settings-file",
             .title = tr("Open Settings File"),
             .kind = Button,
@@ -237,6 +280,11 @@ QString Preferences::add(const QString& id, const QStringList& values) {
 
 void Preferences::remove(const QString& id, int row) {
   if (const auto* item = find(id); item && item->remove) item->remove(row);
+}
+
+bool Preferences::applies(const QString& id) const {
+  const auto* item = find(id);
+  return item && (!item->applies || item->applies());
 }
 
 #ifndef Q_OS_MACOS

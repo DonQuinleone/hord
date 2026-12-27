@@ -13,7 +13,8 @@ Window {
 
     width: 1200
     height: 800
-    visible: true
+    // Shown by window.cpp, in the place it was left.
+    visible: false
     color: settings.colours.ground
     title: workspace.current?.title || workspace.current?.name || "Hord"
 
@@ -35,6 +36,11 @@ Window {
     }
     // Acts on a row of the project list, or on what is open when there is none.
     function run(id, row = -1) {
+        if (["quit", "close-terminal", "close-project"].includes(id) && hold.takes(id))
+            return;
+        act(id, row);
+    }
+    function act(id, row) {
         if (terminal.run(id))
             return;
         workspace.aim(row);
@@ -99,6 +105,12 @@ Window {
         asked = id;
         askedRow = row;
         searchBox.ask(label, value);
+    }
+
+    Hold {
+        id: hold
+        settings: window.settings
+        onHeld: id => window.act(id, -1)
     }
 
     Loader {
@@ -185,6 +197,14 @@ Window {
         Accessible.role: Accessible.Terminal
         Accessible.name: window.workspace.current?.name ?? ""
     }
+    EmptyProject {
+        visible: !window.workspace.current && !searchBox.visible
+        anchors.centerIn: terminal
+        width: Math.min(window.unit * 22, terminal.width - window.unit)
+        settings: window.settings
+        unit: window.unit
+        onChosen: id => window.run(id)
+    }
     ProjectList {
         id: projects
         objectName: "projects"
@@ -225,6 +245,15 @@ Window {
             case "project-folder": return window.workspace.setProjectFolder(text, window.askedRow);
             }
         }
+    }
+    HoldMessage {
+        objectName: "hold"
+        anchors.centerIn: parent
+        width: Math.min(implicitWidth, window.width - window.unit * 2)
+        hold: hold
+        settings: window.settings
+        workspace: window.workspace
+        unit: window.unit
     }
     Connections {
         target: window.switcher

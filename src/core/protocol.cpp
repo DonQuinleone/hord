@@ -42,6 +42,14 @@ bool decodeSize(std::string_view body, Size& size) {
   return true;
 }
 
+std::string encodeNumber(uint32_t number) {
+  std::string out;
+  put32(out, number);
+  return out;
+}
+
+uint32_t decodeNumber(std::string_view body) { return body.size() == 4 ? take32(body) : 0; }
+
 std::string encodeColours(const Colours& colours) {
   std::string out(1, colours.dark ? 1 : 0);
   const auto put = [&](GhosttyColorRgb c) {

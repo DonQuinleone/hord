@@ -127,6 +127,44 @@ void Terminal::setColours(const Colours& colours) {
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data());
 }
 
+void Terminal::settle() {
+  const auto send = [this](std::string_view bytes) { write({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}); };
+  if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) send("\x18\x1b[?1049l");
+  const auto at = cursor();
+  // Margins, modes, mouse and focus reports, pasting, keyboard protocols,
+  // cursor, style, character set, link, title and colours.
+  send("\x18\x1b[?69l\x1b[r\x1b[?6l\x1b[?7h\x1b[?25h\x1b[?1l\x1b>\x1b[4l\x1b[20l\x1b[?5l"
+       "\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?1016l\x1b[?1004l"
+       "\x1b[?2004l\x1b[?2026l\x1b[?2031l\x1b[?2048l\x1b[<99u\x1b[>4;0m\x1b[0 q\x1b[0m\x1b(B\x0f"
+       "\x1b]8;;\x1b\\\x1b]2;\x1b\\\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b]112\x1b\\");
+
+  const auto scrolled = static_cast<uint32_t>(get<size_t>(GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS));
+  const auto moveTo = [&](uint32_t row, uint16_t column = 0) {
+    send("\x1b[" + std::to_string(row - scrolled + 1) + ";" + std::to_string(column + 1) + "H");
+  };
+  moveTo(at.y, at.x);
+  // The new prompt takes the place of one that nothing was typed at.
+  std::optional<uint32_t> prompt;
+  if (const auto start = position(next_.prompt), typed = position(next_.typed); start && typed) {
+    if (typed->x == at.x && typed->y == at.y) prompt = start->y;
+  } else if (const auto known = places(); !known.empty() && !marked_ && !typing_ && !busy()) {
+    prompt = end(known, known.size() - 1).y;
+  }
+  if (prompt && *prompt >= scrolled) {
+    moveTo(*prompt);
+    send("\x1b[J");
+  } else {
+    uint32_t row = scrolled + get<uint16_t>(GHOSTTY_TERMINAL_DATA_ROWS) - 1;
+    while (row > at.y && blank(text({0, row}, {lastColumn(), row}))) --row;
+    moveTo(row);
+    if (!blank(text({0, row}, {lastColumn(), row}))) send("\r\n");
+  }
+  next_ = {};
+  typing_.reset();
+  if (running_) endCommand({});
+  send("\x1b]133;D\x1b\\");
+}
+
 void Terminal::shellReported(const GhosttyTerminalSemanticPrompt& event) {
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return;
   switch (event.kind) {

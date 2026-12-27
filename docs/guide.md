@@ -115,9 +115,28 @@ Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventorie
 
 "Refresh hosts", also under Hosts, reads them all again.
 
-## Keep terminals running
+## Open and close Hord
 
-General in the settings has a choice for when Hord closes. Terminals either end, or carry on in the background and come back with their history when you open Hord again. They do not survive a restart of the computer.
+"When Hord opens" under General in the settings decides what you find when you come back:
+
+| Choice | What opens |
+| --- | --- |
+| Home only | One project with one terminal, every time. Other projects are not kept. |
+| Projects from last time | Your projects, with no terminals open in them. This is how Hord starts out. |
+| Projects and terminals from last time | Each terminal with what it showed, and a new shell below that in the same folder. SSH hosts connect again and AI tools start again when you open them. |
+| Projects I choose | A list you write yourself, or fill from the projects that are open. |
+
+For the third choice, Hord saves what each terminal showed when you quit. That can include anything secret that was on screen. The files are in `~/.local/share/hord/history` on Linux and `~/Library/Application Support/hord/history` on macOS, only your account can read them, and closing a terminal or changing the setting deletes them.
+
+"When Hord closes" can keep terminals running instead of ending them. Those always come back as they were, whichever choice you made above, until you restart the computer.
+
+The window opens where you left it, or always maximised or in full screen.
+
+Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. Both can be turned off under General.
+
+![Hold Cmd+W to close the terminal](images/hold-dark.png)
+
+In a project with no terminals, press Return to open one.
 
 ## Themes
 
@@ -153,6 +172,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "lightTheme": "Hord Light",
   "keymap": "vim",
   "keepRunning": true,
+  "opens": "terminals",
+  "window": "maximised",
   "markCommands": true,
   "markedHosts": ["admin@web1.example.com"],
   "showProjects": true,

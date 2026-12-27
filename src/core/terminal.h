@@ -60,6 +60,9 @@ class Terminal {
 
   void setColours(const Colours& colours);
 
+  // Readies what an ended program left behind for a new one to carry on below.
+  void settle();
+
   // Call with bytes the user typed or pasted, before they are sent.
   void noteInput(std::string_view input);
 

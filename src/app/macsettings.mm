@@ -473,10 +473,15 @@ static int qtModifiers(NSEvent* event) {
 @property(readonly) HordShortcuts* shortcuts;
 @end
 
+@interface HordTabs : NSTabViewController
+- (void)fit;
+@end
+
 @implementation HordPage {
   const Preferences::Page* _page;
   Settings* _settings;
   NSMutableArray* _controls;
+  NSGridView* _grid;
 }
 
 - (instancetype)initWithPage:(const Preferences::Page*)page settings:(Settings*)settings {
@@ -490,11 +495,11 @@ static int qtModifiers(NSEvent* event) {
 - (void)loadView {
   _controls = [NSMutableArray array];
   NSGridView* grid = [NSGridView gridViewWithNumberOfColumns:2 rows:0];
+  _grid = grid;
   grid.rowSpacing = 10;
   grid.columnSpacing = 8;
   grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
   [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
-  BOOL listed = NO;
   for (qsizetype i = 0; i < _page->items.size(); ++i) {
     const auto& item = _page->items[i];
     NSString* title = item.title.toNSString();
@@ -505,7 +510,7 @@ static int qtModifiers(NSEvent* event) {
       case Preferences::Button:
         control = [NSButton buttonWithTitle:title target:self action:@selector(pressed:)];
         // Belongs with the list above it.
-        wide = listed;
+        wide = i > 0 && _page->items[i - 1].kind == Preferences::List;
         break;
       case Preferences::Choice: {
         NSPopUpButton* choice = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
@@ -548,7 +553,7 @@ static int qtModifiers(NSEvent* event) {
         HordList* list = [[HordList alloc] initWithItem:&item];
         [self addChildViewController:list];
         control = list.view;
-        wide = listed = YES;
+        wide = YES;
         break;
       }
       case Preferences::Shortcuts: {
@@ -591,9 +596,14 @@ static int qtModifiers(NSEvent* event) {
 
 - (void)refresh {
   if (!_controls) return;
+  BOOL resized = NO;
   for (qsizetype i = 0; i < _page->items.size(); ++i) {
     const auto& item = _page->items[i];
     const auto value = item.get ? item.get() : QVariant();
+    if (item.applies && [_grid rowAtIndex:i].hidden == item.applies()) {
+      [_grid rowAtIndex:i].hidden = !item.applies();
+      resized = YES;
+    }
     switch (item.kind) {
       case Preferences::Switch: ((NSButton*)_controls[i]).state = value.toBool() ? NSControlStateValueOn : NSControlStateValueOff; break;
       case Preferences::Choice: {
@@ -626,6 +636,7 @@ static int qtModifiers(NSEvent* event) {
   for (id child in self.childViewControllers) {
     if ([child viewIfLoaded]) [child refresh];
   }
+  if (resized) [(HordTabs*)self.parentViewController fit];
 }
 
 - (void)switched:(NSButton*)sender { [self itemOf:sender].set(sender.state == NSControlStateValueOn); }
@@ -654,9 +665,6 @@ static int qtModifiers(NSEvent* event) {
   if (number) [self itemOf:field].set(number.doubleValue);
   [self refresh];
 }
-@end
-
-@interface HordTabs : NSTabViewController
 @end
 
 @implementation HordTabs

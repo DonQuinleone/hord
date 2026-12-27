@@ -5,6 +5,7 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <unistd.h>
@@ -118,7 +119,8 @@ echo $$ > "$HOME/pid"
 while [ -e "$HOME/wait" ]; do sleep 0.02; done
 echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
 )json", true);
-    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"]})");
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"],
+        "opens": "terminals", "holdToQuit": false, "holdToClose": false})");
   }
 
   // Each shell has a prompt of two lines, and runs both here and at the far end
@@ -525,11 +527,176 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       app.run("echo $kept");
       QCOMPARE(app.terminal()->output(1), "yes");
       app.settings.setKeepRunning(false);
+      app.settings.setOpens("projects");
+      QTest::qWait(50);
+    }
+    // Its program ended with the window, so only the project is left.
+    App app;
+    QCOMPARE(app.workspace.projectCount(), 1);
+    QVERIFY(!app.workspace.current());
+    app.shot("15-empty");
+    app.settings.setFontSize(56);
+    app.shot("15-empty-56");
+    app.settings.setFontSize(28);
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.terminal()->commandCount(), size_t(0));
+  }
+
+  void bringsBackEarlierOutput() {
+    const QDir history(home_.path() + "/history");
+    const auto work = QFileInfo(home_.path()).canonicalFilePath() + "/work";
+    QDir().mkpath(work);
+    {
+      App app;
+      QTRY_VERIFY(app.atPrompt());
+      app.run("cd " + work);
+      app.run("echo before");
+      app.workspace.newShell();
+      QTRY_VERIFY(app.atPrompt());
+      app.run("echo other");
+    }
+    const auto saved = history.entryInfoList(QDir::Files);
+    QCOMPARE(saved.size(), 2);
+    for (const auto& file : saved) QCOMPARE(file.permissions() & (QFile::ReadGroup | QFile::ReadOther | QFile::WriteGroup | QFile::WriteOther), QFile::Permissions());
+    {
+      // The second is in front. The first is not started, and is kept.
+      App app;
+      QTRY_VERIFY(app.atPrompt());
+      QCOMPARE(app.terminal()->output(0), "other");
+      app.workspace.closeTerminal();
+      QCOMPARE(history.entryList(QDir::Files).size(), 1);
+    }
+    {
+      App app;
+      QTRY_VERIFY(app.atPrompt());
+      QCOMPARE(app.terminal()->output(1), "before");
+      app.run("pwd");
+      QCOMPARE(app.terminal()->commandCount(), size_t(3));
+      QCOMPARE(app.terminal()->output(2), work.toStdString());
+      QCOMPARE(app.terminal()->output(1), "before");
+      app.shot("15-restored");
+      app.settings.setOpens("projects");
+    }
+    QCOMPARE(history.entryList(QDir::Files).size(), 0);
+  }
+
+  void opensTheProjectsYouChoose() {
+    const auto names = [](const App& app) {
+      QStringList result;
+      for (const auto& p : app.workspace.projects()) result.append(p.name + " " + QString::number(p.sessions.size()));
+      return result.join(", ");
+    };
+    {
+      App app;
+      app.workspace.newProject("Web");
+      app.workspace.setProjectColour(5);
+      app.workspace.newProject("Mail");
+      app.settings.setKeepRunning(true);
+      app.workspace.closeProject(0);
+      QCOMPARE(names(app), "Web 1, Mail 1");
+      app.workspace.startWithTheseProjects();
+      QCOMPARE(app.settings.addStartProject("Notes", "~/nowhere"), "No such folder");
+      QCOMPARE(app.settings.addStartProject("Notes", "~"), "");
+      app.settings.removeStartProject(1);
+      app.settings.setOpens("chosen");
+      QTRY_VERIFY(app.atPrompt());
+      app.workspace.selectProject(1);
+      app.workspace.closeTerminal();
+      QTest::qWait(50);
+    }
+    {
+      // Mail was not chosen, but its terminal was left running.
+      App app;
+      QCOMPARE(names(app), "Web 0, Notes 0, Mail 1");
+      QCOMPARE(app.workspace.projects()[0].colour, 5);
+      QCOMPARE(app.workspace.projects()[1].folder, home_.path());
+      app.settings.setKeepRunning(false);
+      app.settings.setOpens("home");
+      QTRY_VERIFY(app.workspace.projects()[2].sessions[0]->terminal());
       QTest::qWait(50);
     }
     App app;
+    QCOMPARE(names(app), "Home 1");
+  }
+
+  void remembersTheWindow() {
+    {
+      App app;
+      app.window->setGeometry(40, 50, 700, 500);
+      QTRY_COMPARE(app.workspace.window()["width"].toInt(), 700);
+      app.window->showMaximized();
+      QTRY_COMPARE(app.workspace.window()["state"].toString(), "maximised");
+      QCOMPARE(app.workspace.window()["width"].toInt(), 700);
+    }
+    const auto opened = [](const QString& wanted) {
+      Settings settings;
+      if (!wanted.isEmpty()) settings.setWindow(wanted);
+      Workspace workspace(&settings);
+      Switcher switcher(&workspace, &settings);
+      QQmlEngine engine;
+      const auto window = openWindow(engine, settings, workspace, switcher);
+      return std::pair(window->windowStates(), window->geometry());
+    };
+    QCOMPARE(opened({}).first, Qt::WindowMaximized);
+    QCOMPARE(opened("full-screen").first, Qt::WindowFullScreen);
+    QCOMPARE(opened("last").first, Qt::WindowMaximized);
+    {
+      App app;
+      app.window->showNormal();
+      app.window->setGeometry(40, 50, 700, 500);
+      QTRY_COMPARE(app.workspace.window()["state"].toString(), "normal");
+      QTRY_COMPARE(app.workspace.window()["width"].toInt(), 700);
+    }
+    QCOMPARE(opened({}).second, QRect(40, 50, 700, 500));
+  }
+
+  void holdsToCloseAndQuit() {
+    App app;
     QTRY_VERIFY(app.atPrompt());
-    QCOMPARE(app.terminal()->commandCount(), size_t(0));
+    app.settings.setHoldToClose(true);
+    app.settings.setHoldToQuit(true);
+    app.workspace.newShell();
+    app.workspace.newShell();
+    const auto left = [&] { return app.workspace.projects()[0].sessions.size(); };
+    auto* message = app.window->findChild<QQuickItem*>("hold");
+
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 3u);
+    QVERIFY(message->isVisible());
+    app.shot("16-hold");
+    app.settings.setTheme("light");
+    app.settings.setFontSize(56);
+    app.shot("16-hold-56");
+    app.settings.setTheme("dark");
+    app.settings.setFontSize(28);
+    QTRY_VERIFY(!message->isVisible());
+
+    // Held down, it closes one terminal and no more.
+    QTest::keyPress(app.window, Qt::Key_W, kMod);
+    const auto repeat = [&] {
+      QKeyEvent again(QEvent::KeyPress, Qt::Key_W, kMod, "w", true);
+      QCoreApplication::sendEvent(app.window, &again);
+    };
+    for (int i = 0; i < 16; ++i) {
+      QTest::qWait(100);
+      repeat();
+    }
+    QCOMPARE(left(), 2u);
+    QVERIFY(!message->isVisible());
+    QTest::keyRelease(app.window, Qt::Key_W, kMod);
+
+    // Choosing it any other way needs no holding.
+    app.find("Close terminal");
+    app.key(Qt::Key_Return);
+    QCOMPARE(left(), 1u);
+
+    QSignalSpy quits(&app.engine, &QQmlEngine::quit);
+    QTest::keyPress(app.window, Qt::Key_Q, kMod);
+    QVERIFY(message->isVisible());
+    QCOMPARE(quits.size(), 0);
+    QTRY_COMPARE(quits.size(), 1);
+    QTest::keyRelease(app.window, Qt::Key_Q, kMod);
   }
 
   void endsKeptTerminalsNobodyOpened() {
@@ -587,6 +754,13 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     };
 
     // General, then Appearance.
+    app.settings.setOpens("home");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.opens(), "projects");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.window(), "maximised");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QVERIFY(app.settings.keepRunning());

@@ -27,8 +27,8 @@ qt_add_library(hord-app STATIC)
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 20)
-  target_sources(hord-app PRIVATE src/app/macmenus.mm src/app/macsettings.mm)
-  set_source_files_properties(src/app/macmenus.mm src/app/macsettings.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
+  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm)
+  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
   target_link_libraries(hord-app PRIVATE "-framework AppKit")
   set(menus src/app/qml/MacMenus.qml)
 else()
@@ -39,6 +39,7 @@ qt_add_qml_module(hord-app
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hord
   SOURCES
     src/app/glyphs.cpp src/app/glyphs.h
+    src/app/hold.cpp src/app/hold.h
     src/app/hosts.cpp src/app/hosts.h
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
@@ -54,8 +55,10 @@ qt_add_qml_module(hord-app
   QML_FILES
     src/app/qml/AboutWindow.qml
     src/app/qml/Choice.qml
+    src/app/qml/EmptyProject.qml
     src/app/qml/Field.qml
     src/app/qml/GuideWindow.qml
+    src/app/qml/HoldMessage.qml
     src/app/qml/Icon.qml
     src/app/qml/Main.qml
     ${menus}

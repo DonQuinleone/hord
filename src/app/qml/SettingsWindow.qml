@@ -159,6 +159,7 @@ Window {
                     // A button after a list belongs with it.
                     readonly property bool listed: modelData.kind === Preferences.Button && window.shown.items[index - 1]?.kind === Preferences.List
                     readonly property bool indented: !wide && !listed && !form.narrow
+                    visible: (window.revision, window.preferences.applies(modelData.id))
                     width: form.width
                     height: control.y + control.height
                     Label {
