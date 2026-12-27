@@ -38,9 +38,9 @@ Window {
         if (terminal.run(id))
             return;
         workspace.aim(row);
-        const number = id.match(/^terminal-(\d)$/);
+        const number = id.match(/^(terminal|project)-(\d)$/);
         if (number)
-            return workspace.selectTerminal(Number(number[1]));
+            return number[1] === "terminal" ? workspace.selectTerminal(Number(number[2])) : workspace.selectProject(Number(number[2]));
         switch (id) {
         case "search": return searchBox.search("", []);
         case "confirm-paste": return searchBox.search("paste", []);
@@ -52,16 +52,25 @@ Window {
         case "keep-running":
         case "project-colour": return searchBox.search(id, []);
         case "new-shell": return workspace.newShell();
+        case "new-tool": return workspace.openPreferredTool();
         case "close-terminal": return workspace.closeTerminal(row);
         case "next-terminal": return workspace.step(1);
         case "previous-terminal": return workspace.step(-1);
         case "next-project": return workspace.stepProject(1);
         case "previous-project": return workspace.stepProject(-1);
         case "close-project": return workspace.closeProject(row);
+        case "collapse-project": return workspace.toggleProject(row);
+        case "move-up": return workspace.moveTerminalBy(-1, row);
+        case "move-down": return workspace.moveTerminalBy(1, row);
+        case "move-project-up": return workspace.moveProjectBy(-1, row);
+        case "move-project-down": return workspace.moveProjectBy(1, row);
+        case "move-terminal":
+            switcher.row = row;
+            return searchBox.search(id, []);
         case "new-project": return ask(id, qsTr("Project name"), "", row);
         case "rename": return (row >= 0 || workspace.current) && ask(id, qsTr("Terminal name"), workspace.terminalName(row), row);
         case "rename-project": return ask(id, qsTr("Project name"), workspace.nameOfProject(row), row);
-        case "project-folder": return ask(id, qsTr("Project folder"), workspace.projectFolder(row), row);
+        case "project-folder": return menus.bar?.chooseFolder ? menus.bar.chooseFolder(row) : ask(id, settings.label(id), workspace.projectFolder(row), row);
         case "toggle-projects": settings.showProjects = !settings.showProjects; return;
         case "compact-projects":
             settings.compactProjects = !settings.compactProjects || !settings.showProjects;

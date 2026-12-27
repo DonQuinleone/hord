@@ -43,6 +43,7 @@ FocusScope {
         "paste": QT_TR_NOOP("Paste and run"),
         "theme": QT_TR_NOOP("Theme"),
         "keymap": QT_TR_NOOP("Shortcut set"),
+        "move-terminal": QT_TR_NOOP("Move terminal to project"),
         "keep-running": QT_TR_NOOP("Terminals"),
         "project-colour": QT_TR_NOOP("Project colour")
     })

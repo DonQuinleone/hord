@@ -15,6 +15,8 @@ class Switcher : public QAbstractListModel {
   QML_UNCREATABLE("")
   Q_PROPERTY(QString query READ query WRITE setQuery NOTIFY queryChanged)
   Q_PROPERTY(QString choice READ choice NOTIFY choiceChanged)
+  // The row of the project list that a choice is for, or -1 for what is open.
+  Q_PROPERTY(int row MEMBER row_)
   Q_PROPERTY(int current READ current WRITE setCurrent NOTIFY currentChanged)
 
  public:
@@ -34,7 +36,7 @@ class Switcher : public QAbstractListModel {
 
   // Shows everything, or only the choices for one of these: "commands", "paste",
   // "theme", "dark-theme", "light-theme", "keymap", "font", "hosts",
-  // "keep-running" or "project-colour".
+  // "keep-running", "move-terminal" or "project-colour".
   Q_INVOKABLE void open(const QString& choice = {}, const QVariantList& commands = {});
   Q_INVOKABLE void close();
   Q_INVOKABLE void step(int by);
@@ -65,4 +67,5 @@ class Switcher : public QAbstractListModel {
   QVariantList commands_;
   QList<Item> items_;
   int current_ = 0;
+  int row_ = -1;
 };

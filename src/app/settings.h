@@ -88,6 +88,9 @@ class Settings : public QObject {
   QStringList inventories() const;
   QStringList ansible() const;
   QJsonArray tools() const;
+  // The AI tool to open first.
+  QString tool() const { return value("tool", "").toString(); }
+  void setTool(const QString& name) { set("tool", name); }
   QVariantList ownTools() const { return tools().toVariantList(); }
 
   // These return what is wrong, or nothing.

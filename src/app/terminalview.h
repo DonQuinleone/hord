@@ -126,6 +126,7 @@ class TerminalView : public QQuickItem {
   int first_ = -1, last_ = -1, anchor_ = -1;
   bool extending_ = false;
   bool dragging_ = false;
+  bool selecting_ = false;
   GhosttyPointCoordinate dragStart_{};
   qreal wheel_ = 0;
 };

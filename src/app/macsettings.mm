@@ -509,10 +509,6 @@ static int qtModifiers(NSEvent* event) {
         break;
       case Preferences::Choice: {
         NSPopUpButton* choice = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
-        for (const auto& option : item.options()) {
-          [choice addItemWithTitle:option.label.toNSString()];
-          choice.lastItem.representedObject = option.value.toNSString();
-        }
         choice.target = self;
         choice.action = @selector(chose:);
         control = choice;
@@ -602,6 +598,12 @@ static int qtModifiers(NSEvent* event) {
       case Preferences::Switch: ((NSButton*)_controls[i]).state = value.toBool() ? NSControlStateValueOn : NSControlStateValueOff; break;
       case Preferences::Choice: {
         NSPopUpButton* choice = _controls[i];
+        [choice removeAllItems];
+        for (const auto& option : item.options()) {
+          [choice addItemWithTitle:option.label.toNSString()];
+          choice.lastItem.representedObject = option.value.toNSString();
+        }
+        choice.enabled = choice.numberOfItems > 0;
         [choice selectItemAtIndex:[choice indexOfItemWithRepresentedObject:value.toString().toNSString()]];
         break;
       }

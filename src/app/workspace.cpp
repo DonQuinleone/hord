@@ -33,7 +33,7 @@ Workspace::Workspace(Settings* settings, QObject* parent) : QAbstractListModel(p
   connect(&save_, &QTimer::timeout, this, &Workspace::save);
   load();
   if (projects_.empty()) {
-    projects_.push_back({tr("Home"), 0, {}, {}});
+    projects_.push_back({.name = tr("Home"), .colour = 0, .folder = {}, .sessions = {}});
     newShell();
   }
   findTools();
@@ -81,6 +81,13 @@ void Workspace::openToolAt(int index, int row) {
   if (index >= 0 && index < all.size()) openTool(all[index]);
 }
 
+void Workspace::openPreferredTool() {
+  const auto all = tools();
+  if (all.isEmpty()) return emit message(tr("No AI tools found"));
+  const auto preferred = std::find_if(all.begin(), all.end(), [this](const Tool& tool) { return tool.name == settings_->tool(); });
+  openTool(preferred == all.end() ? all.first() : *preferred);
+}
+
 Workspace::~Workspace() { save(); }
 
 void Workspace::load() {
@@ -91,8 +98,12 @@ void Workspace::load() {
   const auto root = document.object();
   for (const auto& value : root["projects"].toArray()) {
     const auto stored = value.toObject();
-    projects_.push_back({stored["name"].toString(), qBound(0, stored["colour"].toInt(), kColours - 1),
-                         stored["folder"].toString(), {}});
+    projects_.push_back({.name = stored["name"].toString(),
+                         .colour = qBound(0, stored["colour"].toInt(), kColours - 1),
+                         .folder = stored["folder"].toString(),
+                         .sessions = {},
+                         .open = static_cast<size_t>(qMax(0, stored["open"].toInt())),
+                         .collapsed = stored["collapsed"].toBool()});
     for (const auto& item : stored["terminals"].toArray()) {
       const auto t = item.toObject();
       const auto id = t["id"].toString();
@@ -103,8 +114,7 @@ void Workspace::load() {
   }
   if (projects_.empty()) return;
   project_ = qMin<size_t>(root["project"].toInt(), projects_.size() - 1);
-  session_ = root["terminal"].toInt();
-  if (session_ >= project().sessions.size()) session_ = 0;
+  if (root.contains("terminal")) project().open = static_cast<size_t>(qMax(0, root["terminal"].toInt()));
   // Terminals that were left running reconnect, whatever the setting is now.
   // The rest start when they are opened.
   for (auto& p : projects_) {
@@ -131,11 +141,11 @@ void Workspace::save() const {
       const auto& spec = s->spec();
       terminals.append(QJsonObject{{"id", spec.id}, {"name", spec.name}, {"kind", spec.kind}, {"icon", spec.icon}, {"command", spec.command}});
     }
-    projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"terminals", terminals}});
+    projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}, {"open", int(p.open)}, {"collapsed", p.collapsed}, {"terminals", terminals}});
   }
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly)) return;
-  file.write(QJsonDocument(QJsonObject{{"projects", projects}, {"project", int(project_)}, {"terminal", int(session_)}}).toJson());
+  file.write(QJsonDocument(QJsonObject{{"projects", projects}, {"project", int(project_)}}).toJson());
   file.commit();
 }
 
@@ -158,13 +168,19 @@ void Workspace::changeRows() {
 
 Workspace::Place Workspace::at(int row) const {
   for (size_t p = 0; p < projects_.size() && row >= 0; ++p) {
-    if (row == 0) return {p, 0};
+    if (row == 0) return {p, projects_[p].open};
     --row;
-    const auto count = static_cast<int>(projects_[p].sessions.size());
+    const auto count = shown(projects_[p]);
     if (row < count) return {p, static_cast<size_t>(row)};
     row -= count;
   }
-  return {project_, session_};
+  return {project_, project().open};
+}
+
+int Workspace::rowOf(size_t project) const {
+  auto row = static_cast<int>(project);
+  for (size_t p = 0; p < project; ++p) row += shown(projects_[p]);
+  return row;
 }
 
 Session* Workspace::sessionAt(Place place) const {
@@ -172,7 +188,7 @@ Session* Workspace::sessionAt(Place place) const {
   return projects_[place.project].sessions[place.session].get();
 }
 
-Session* Workspace::current() const { return sessionAt({project_, session_}); }
+Session* Workspace::current() const { return project_ < projects_.size() ? sessionAt({project_, project().open}) : nullptr; }
 
 QString Workspace::projectName() const { return project_ < projects_.size() ? projects_[project_].name : QString(); }
 int Workspace::projectColour() const { return project_ < projects_.size() ? projects_[project_].colour : 0; }
@@ -191,7 +207,7 @@ void Workspace::select(size_t project, size_t session) {
   if (auto* old = current()) old->setCurrent(false);
   project_ = project;
   const auto count = projects_[project].sessions.size();
-  session_ = count == 0 ? 0 : qMin(session, count - 1);
+  projects_[project].open = count == 0 ? 0 : qMin(session, count - 1);
   if (auto* next = current()) {
     next->setCurrent(true);
     if (!next->ended()) next->start();
@@ -205,9 +221,9 @@ void Workspace::add(Session::Spec spec) {
   if (target_ >= 0 && target_ < projectCount()) {
     if (auto* old = current()) old->setCurrent(false);
     project_ = static_cast<size_t>(target_);
-    session_ = 0;
   }
   target_ = -1;
+  project().collapsed = false;
   spec.id = newId();
   spec.folder = project().folder;
   // Tell apart terminals that would share a name.
@@ -238,9 +254,8 @@ void Workspace::newProject(const QString& name) {
     }
   }
   if (auto* old = current()) old->setCurrent(false);
-  projects_.push_back({name.trimmed(), colour, {}, {}});
+  projects_.push_back({.name = name.trimmed(), .colour = colour, .folder = {}, .sessions = {}});
   project_ = projects_.size() - 1;
-  session_ = 0;
   newShell();
 }
 
@@ -266,8 +281,109 @@ void Workspace::setProjectFolder(const QString& folder, int row) {
   auto path = folder.trimmed();
   if (path.startsWith("~")) path.replace(0, 1, QDir::homePath());
   if (!path.isEmpty() && !QFileInfo(path).isDir()) return emit message(tr("No folder: %1").arg(folder));
-  projects_[at(row).project].folder = path;
+  auto& changed = projects_[at(row).project];
+  changed.folder = path;
+  const auto shown = path.isEmpty() ? QString("~") : path.startsWith(QDir::homePath()) ? "~" + path.mid(QDir::homePath().size()) : path;
+  emit message(tr("New terminals in %1 start in %2").arg(changed.name, shown));
   changeRows();
+}
+
+void Workspace::toggleProject(int row) {
+  auto& toggled = projects_[at(row).project];
+  toggled.collapsed = !toggled.collapsed;
+  changeRows();
+}
+
+void Workspace::moveTerminal(Place from, Place to) {
+  auto& source = projects_[from.project];
+  auto& target = projects_[to.project];
+  const auto* moved = sessionAt(from);
+  const bool follow = moved == current();
+  const auto* before = sessionAt({from.project, source.open});
+  const auto* there = sessionAt({to.project, target.open});
+  auto owned = std::move(source.sessions[from.session]);
+  source.sessions.erase(source.sessions.begin() + static_cast<ptrdiff_t>(from.session));
+  if (from.project == to.project && to.session > from.session) --to.session;
+  target.sessions.insert(target.sessions.begin() + static_cast<ptrdiff_t>(to.session), std::move(owned));
+  // The terminal that was open in each project still is, unless it left.
+  const auto reopen = [](Project& p, const Session* wanted) {
+    const auto found = std::find_if(p.sessions.begin(), p.sessions.end(), [&](const auto& s) { return s.get() == wanted; });
+    if (found != p.sessions.end()) p.open = static_cast<size_t>(found - p.sessions.begin());
+    else p.open = p.sessions.empty() ? 0 : qMin(p.open, p.sessions.size() - 1);
+  };
+  reopen(source, before);
+  reopen(target, follow ? moved : there);
+  if (follow) project_ = to.project;
+  changeRows();
+}
+
+void Workspace::moveProject(size_t from, size_t to) {
+  if (to > from) --to;
+  const auto first = projects_.begin();
+  if (from < to) std::rotate(first + ptrdiff_t(from), first + ptrdiff_t(from) + 1, first + ptrdiff_t(to) + 1);
+  else std::rotate(first + ptrdiff_t(to), first + ptrdiff_t(from), first + ptrdiff_t(from) + 1);
+  if (project_ == from) project_ = to;
+  else if (from < project_ && project_ <= to) --project_;
+  else if (to <= project_ && project_ < from) ++project_;
+  changeRows();
+}
+
+void Workspace::moveTerminalBy(int by, int row) {
+  const auto from = at(row);
+  if (!sessionAt(from)) return;
+  if (by < 0) {
+    if (from.session > 0) moveTerminal(from, {from.project, from.session - 1});
+    else if (from.project > 0) moveTerminal(from, {from.project - 1, projects_[from.project - 1].sessions.size()});
+  } else if (from.session + 1 < projects_[from.project].sessions.size()) {
+    moveTerminal(from, {from.project, from.session + 2});
+  } else if (from.project + 1 < projects_.size()) {
+    moveTerminal(from, {from.project + 1, 0});
+  }
+}
+
+void Workspace::moveTerminalTo(int project, int row) {
+  const auto from = at(row);
+  if (!sessionAt(from) || project < 0 || project >= projectCount() || static_cast<size_t>(project) == from.project) return;
+  moveTerminal(from, {static_cast<size_t>(project), projects_[static_cast<size_t>(project)].sessions.size()});
+}
+
+void Workspace::moveProjectBy(int by, int row) {
+  const auto from = at(row).project;
+  if (by < 0 ? from == 0 : from + 1 >= projects_.size()) return;
+  moveProject(from, by < 0 ? from - 1 : from + 2);
+}
+
+// Where a dragged row belongs when it is let go before row "to". A project goes
+// before or after another as a whole, so only the project counts.
+Workspace::Place Workspace::landing(int from, int to) const {
+  if (index(from).data(KindRole) == "project") {
+    size_t p = 0;
+    while (p < projects_.size() && 2 * to > rowOf(p) + rowOf(p + 1)) ++p;
+    return {p, 0};
+  }
+  if (to < 1) return {0, 0};
+  const auto above = at(to - 1);
+  const auto& project = projects_[above.project];
+  if (to - 1 == rowOf(above.project)) return {above.project, project.collapsed ? project.sessions.size() : 0};
+  return {above.project, above.session + 1};
+}
+
+int Workspace::dropRow(int from, int to) const {
+  if (from < 0 || from >= rowCount()) return -1;
+  const auto place = at(from);
+  const auto target = landing(from, to);
+  if (index(from).data(KindRole) == "project") {
+    return target.project == place.project || target.project == place.project + 1 ? -1 : rowOf(target.project);
+  }
+  if (target.project == place.project && (target.session == place.session || target.session == place.session + 1)) return -1;
+  return qMax(1, to);
+}
+
+void Workspace::dragRow(int from, int to) {
+  if (dropRow(from, to) < 0) return;
+  const auto target = landing(from, to);
+  if (index(from).data(KindRole) == "project") moveProject(at(from).project, target.project);
+  else moveTerminal(at(from), target);
 }
 
 void Workspace::closeTerminal(int row) {
@@ -279,8 +395,9 @@ void Workspace::closeTerminal(int row) {
   auto owned = std::move(sessions[place.session]);
   sessions.erase(sessions.begin() + static_cast<ptrdiff_t>(place.session));
   owned.release()->deleteLater();
-  if (place.project == project_ && place.session == session_) return select(project_, session_);
-  if (place.project == project_ && place.session < session_) --session_;
+  auto& open = projects_[place.project].open;
+  if (place.project == project_ && place.session == open) return select(project_, open);
+  if (open > 0 && place.session <= open) --open;
   changeRows();
 }
 
@@ -298,18 +415,21 @@ void Workspace::closeProject(int row) {
     return changeRows();
   }
   project_ = qMin(project_, projects_.size() - 1);
-  session_ = 0;
-  select(project_, 0);
+  select(project_, project().open);
 }
 
 void Workspace::step(int by) {
   const auto count = static_cast<int>(project().sessions.size());
-  if (count) select(project_, static_cast<size_t>((static_cast<int>(session_) + by + count) % count));
+  if (count) select(project_, static_cast<size_t>((static_cast<int>(project().open) + by + count) % count));
 }
 
 void Workspace::stepProject(int by) {
   const auto count = static_cast<int>(projects_.size());
-  select(static_cast<size_t>((static_cast<int>(project_) + by + count) % count), 0);
+  selectProject((static_cast<int>(project_) + by + count) % count + 1);
+}
+
+void Workspace::selectProject(int number) {
+  if (number >= 1 && number <= projectCount()) select(static_cast<size_t>(number - 1), projects_[static_cast<size_t>(number - 1)].open);
 }
 
 void Workspace::selectTerminal(int number) {
@@ -323,28 +443,36 @@ void Workspace::selectRow(int row) {
 
 int Workspace::rowCount(const QModelIndex& parent) const {
   if (parent.isValid()) return 0;
-  size_t rows = projects_.size();
-  for (const auto& p : projects_) rows += p.sessions.size();
-  return static_cast<int>(rows);
+  return rowOf(projects_.size());
 }
 
 QVariant Workspace::data(const QModelIndex& index, int role) const {
   int row = index.row();
   for (size_t p = 0; p < projects_.size() && row >= 0; ++p) {
     const auto& project = projects_[p];
-    if (role == ColourRole && row <= static_cast<int>(project.sessions.size())) return project.colour;
+    if (role == ColourRole && row <= shown(project)) return project.colour;
     if (row == 0) {
       switch (role) {
         case KindRole: return "project";
         case NameRole: return project.name;
         case CountRole: return static_cast<int>(project.sessions.size());
-        case CurrentRole: return p == project_ && project.sessions.empty();
+        case CurrentRole: return p == project_ && shown(project) == 0;
+        case CollapsedRole: return project.collapsed;
+        case StateRole: {
+          if (!project.collapsed) return QString();
+          QStringList states;
+          for (const auto& s : project.sessions) states.append(s->state());
+          for (const auto& state : {Session::tr("Waiting"), Session::tr("Bell"), Session::tr("Done")}) {
+            if (states.contains(state)) return state;
+          }
+          return QString();
+        }
         case NumberRole: return 0;
         default: return QString();
       }
     }
     --row;
-    if (row < static_cast<int>(project.sessions.size())) {
+    if (row < shown(project)) {
       const auto& session = *project.sessions[static_cast<size_t>(row)];
       switch (role) {
         case KindRole: return "terminal";
@@ -352,19 +480,21 @@ QVariant Workspace::data(const QModelIndex& index, int role) const {
         case IconRole: return session.icon();
         case StateRole: return session.state();
         case CountRole: return 0;
+        case CollapsedRole: return false;
         case NumberRole: return row + 1;
-        case CurrentRole: return p == project_ && static_cast<size_t>(row) == session_;
+        case CurrentRole: return p == project_ && static_cast<size_t>(row) == project.open;
         default: return {};
       }
     }
-    row -= static_cast<int>(project.sessions.size());
+    row -= shown(project);
   }
   return {};
 }
 
 QHash<int, QByteArray> Workspace::roleNames() const {
   return {{KindRole, "kind"},   {NameRole, "name"},   {ColourRole, "colour"}, {IconRole, "icon"},
-          {StateRole, "state"}, {CountRole, "count"}, {CurrentRole, "current"}, {NumberRole, "number"}};
+          {StateRole, "state"}, {CountRole, "count"}, {CurrentRole, "current"}, {NumberRole, "number"},
+          {CollapsedRole, "collapsed"}};
 }
 
 void Workspace::refreshHosts() { hosts_.refresh(settings_->ansible()); }

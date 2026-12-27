@@ -4,6 +4,7 @@
 #include <QLocalSocket>
 #include <QLockFile>
 
+#include "app/macmenus.h"
 #include "app/macnames.h"
 #include "app/window.h"
 #include "core/png.h"
@@ -13,6 +14,9 @@ int main(int argc, char** argv) {
   QGuiApplication app(argc, argv);
   MacNames names;
   QGuiApplication::installTranslator(&names);
+#ifdef Q_OS_MACOS
+  tidyMenus();
+#endif
   QGuiApplication::setApplicationName("Hord");
   QGuiApplication::setDesktopFileName("hord");
 

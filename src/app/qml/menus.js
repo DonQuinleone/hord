@@ -3,19 +3,19 @@
 // The same menus on both systems. "…" marks an action that asks for something
 // more, "-" is a separator, and "tools" and "colours" become submenus.
 const menus = [
-    [QT_TR_NOOP("File"), ["new-shell", "tools", "hosts…", "new-project…", "-", "rename…", "close-terminal"]],
+    [QT_TR_NOOP("File"), ["new-shell", "new-tool", "tools", "hosts…", "new-project…", "-", "rename…", "close-terminal"]],
     [QT_TR_NOOP("Edit"), ["copy", "copy-with-command", "paste"]],
     [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "command-mode"]],
     [QT_TR_NOOP("View"), ["search…", "toggle-projects", "compact-projects", "wider-projects", "narrower-projects", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
-    [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
-    [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "minimise"]],
+    [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "collapse-project", "move-project-up", "move-project-down", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
+    [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "move-up", "move-down", "move-terminal…", "-", "minimise"]],
     [QT_TR_NOOP("Help"), ["guide", "shortcuts"]]
 ];
 
 // What a right click on the project list offers.
 const contexts = {
-    "project": ["new-shell", "tools", "hosts…", "-", "rename-project…", "colours", "project-folder…", "-", "close-project"],
-    "terminal": ["rename…", "close-terminal", "-", "new-shell", "tools", "hosts…"],
+    "project": ["new-shell", "tools", "hosts…", "-", "rename-project…", "colours", "project-folder…", "-", "collapse-project", "move-project-up", "move-project-down", "-", "close-project"],
+    "terminal": ["rename…", "close-terminal", "-", "move-up", "move-down", "move-terminal…", "-", "new-shell", "tools", "hosts…"],
     "list": ["new-project…"]
 };
 

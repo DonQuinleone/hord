@@ -31,13 +31,16 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(QStringList inventoryStatus READ inventoryStatus NOTIFY inventoryStatusChanged)
 
  public:
-  enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole };
+  enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole, CollapsedRole };
 
   struct Project {
     QString name;
     int colour = 0;
     QString folder;
     std::vector<std::unique_ptr<Session>> sessions;
+    // The terminal that was open here last.
+    size_t open = 0;
+    bool collapsed = false;
   };
 
   Workspace(Settings* settings, QObject* parent = nullptr);
@@ -55,6 +58,7 @@ class Workspace : public QAbstractListModel {
   QStringList foundTools() const;
   QStringList inventoryStatus() const { return hosts_.status(); }
   Q_INVOKABLE void openToolAt(int index, int row = -1);
+  Q_INVOKABLE void openPreferredTool();
 
   Session* current() const;
   QString projectName() const;
@@ -72,15 +76,25 @@ class Workspace : public QAbstractListModel {
   Q_INVOKABLE void setProjectColour(int colour, int row = -1);
   Q_INVOKABLE void setProjectFolder(const QString& folder, int row = -1);
   Q_INVOKABLE QString terminalName(int row = -1) const;
+  int projectAt(int row) const { return static_cast<int>(at(row).project); }
   Q_INVOKABLE QString nameOfProject(int row = -1) const;
   Q_INVOKABLE int colourOfProject(int row = -1) const;
   Q_INVOKABLE QString projectFolder(int row = -1) const;
+  Q_INVOKABLE void toggleProject(int row = -1);
+  Q_INVOKABLE void moveTerminalBy(int by, int row = -1);
+  Q_INVOKABLE void moveTerminalTo(int project, int row = -1);
+  Q_INVOKABLE void moveProjectBy(int by, int row = -1);
+  // Drags one row to just before another. dropRow says where it would land, or
+  // -1 if it would stay where it is.
+  Q_INVOKABLE int dropRow(int from, int to) const;
+  Q_INVOKABLE void dragRow(int from, int to);
   Q_INVOKABLE void closeTerminal(int row = -1);
   Q_INVOKABLE void closeProject(int row = -1);
   Q_INVOKABLE void step(int by);
   Q_INVOKABLE void stepProject(int by);
   Q_INVOKABLE void selectRow(int row);
   Q_INVOKABLE void selectTerminal(int number);
+  Q_INVOKABLE void selectProject(int number);
   Q_INVOKABLE void refreshHosts();
 
   // Lets every terminal carry on after the window closes, whatever the setting.
@@ -106,9 +120,16 @@ class Workspace : public QAbstractListModel {
     size_t session = 0;
   };
   Place at(int row) const;
+  int rowOf(size_t project) const;
+  // The rows shown below a project's own.
+  static int shown(const Project& project) { return project.collapsed ? 0 : static_cast<int>(project.sessions.size()); }
+  Place landing(int from, int to) const;
+  void moveTerminal(Place from, Place to);
+  void moveProject(size_t from, size_t to);
   Session* sessionAt(Place place) const;
   void findTools();
   Project& project() { return projects_[project_]; }
+  const Project& project() const { return projects_[project_]; }
   QString path() const { return Settings::directory() + "/projects.json"; }
 
   Settings* settings_;
@@ -118,7 +139,6 @@ class Workspace : public QAbstractListModel {
   QJsonArray ownTools_;
   std::vector<Project> projects_;
   size_t project_ = 0;
-  size_t session_ = 0;
   int target_ = -1;
   bool readable_ = true;
   QTimer save_;

@@ -296,6 +296,161 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.workspace.projectName(), "Home");
   }
 
+  void remembersEachProjectsTerminal() {
+    const auto kNumber = Qt::ControlModifier | Qt::AltModifier;
+    {
+      App app;
+      app.workspace.newShell();
+      app.workspace.newShell();
+      app.workspace.selectTerminal(2);
+      app.workspace.newProject("Second");
+      QCOMPARE(app.workspace.terminalName(), "Shell");
+      app.key(Qt::Key_1, kNumber);
+      QCOMPARE(app.workspace.projectName(), "Home");
+      QCOMPARE(app.workspace.terminalName(), "Shell 2");
+      app.key(Qt::Key_2, kNumber);
+      QCOMPARE(app.workspace.projectName(), "Second");
+      app.workspace.stepProject(1);
+      QCOMPARE(app.workspace.terminalName(), "Shell 2");
+      app.key(Qt::Key_3, kNumber);
+      QCOMPARE(app.workspace.projectName(), "Home");
+
+      // Closing one before it keeps the same terminal open.
+      app.workspace.selectProject(2);
+      app.workspace.closeTerminal(1);
+      app.workspace.selectRow(0);
+      QCOMPARE(app.workspace.terminalName(), "Shell 2");
+      app.workspace.selectProject(2);
+    }
+    App again;
+    QCOMPARE(again.workspace.projectName(), "Second");
+    again.workspace.selectProject(1);
+    QCOMPARE(again.workspace.terminalName(), "Shell 2");
+  }
+
+  void arrangesTheProjectList() {
+    const auto order = [](const Workspace& workspace) {
+      QStringList names;
+      for (const auto& project : workspace.projects()) {
+        names.append(project.name + ":");
+        for (const auto& session : project.sessions) names.append(session->name());
+      }
+      return names.join(' ');
+    };
+    {
+      App app;
+      auto& list = app.workspace;
+      list.rename("a");
+      list.newShell();
+      list.rename("b");
+      list.newProject("Web");
+      list.rename("c");
+      list.newProject("Mail");
+      list.rename("d");
+      QCOMPARE(order(list), "Home: a b Web: c Mail: d");
+
+      // The terminal in front moves, and stays in front.
+      app.workspace.selectProject(1);
+      list.moveTerminalBy(-1);
+      QCOMPARE(order(list), "Home: b a Web: c Mail: d");
+      list.moveTerminalBy(1);
+      list.moveTerminalBy(1);
+      QCOMPARE(order(list), "Home: a Web: b c Mail: d");
+      QCOMPARE(list.projectName(), "Web");
+      QCOMPARE(list.terminalName(), "b");
+      list.moveTerminalBy(1, 6);
+      QCOMPARE(order(list), "Home: a Web: b c Mail: d");
+      list.moveProjectBy(-1);
+      QCOMPARE(order(list), "Web: b c Home: a Mail: d");
+      list.moveProjectBy(1, 0);
+      QCOMPARE(list.projectName(), "Web");
+      QCOMPARE(list.terminalName(), "b");
+
+      // Rows: Home a Web b c Mail d.
+      QCOMPARE(list.dropRow(1, 1), -1);
+      QCOMPARE(list.dropRow(1, 2), -1);
+      QCOMPARE(list.dropRow(1, 4), 4);
+      list.dragRow(1, 4);
+      QCOMPARE(order(list), "Home: Web: b a c Mail: d");
+      QCOMPARE(list.terminalName(), "b");
+      // Rows: Home Web b a c Mail d. A project lands beside another, never in it.
+      QCOMPARE(list.dropRow(0, 2), -1);
+      QCOMPARE(list.dropRow(0, 4), 5);
+      list.dragRow(0, 7);
+      QCOMPARE(order(list), "Web: b a c Mail: d Home:");
+      QCOMPARE(list.terminalName(), "b");
+
+      list.toggleProject(0);
+      QCOMPARE(list.rowCount(), 4);
+      QVERIFY(list.index(0).data(Workspace::CurrentRole).toBool());
+      list.selectTerminal(3);
+      QCOMPARE(list.terminalName(), "c");
+      // Dropped just below a collapsed project, a terminal goes in at its end.
+      list.dragRow(2, 1);
+      QCOMPARE(order(list), "Web: b a c d Mail: Home:");
+      list.moveTerminalTo(2);
+      QCOMPARE(order(list), "Web: b a d Mail: Home: c");
+      QCOMPARE(list.projectName(), "Home");
+      QCOMPARE(list.rowCount(), 4);
+    }
+    App again;
+    QCOMPARE(order(again.workspace), "Web: b a d Mail: Home: c");
+    QVERIFY(again.workspace.projects()[0].collapsed);
+
+    // With the mouse: "c" goes above the collapsed project's neighbour.
+    auto* view = again.window->findChild<QQuickItem*>("projects");
+    const auto row = [&](double at) { return view->mapToScene({40, (0.6 + 2 * at) * view->property("unit").toReal()}).toPoint(); };
+    QTest::mousePress(again.window, Qt::LeftButton, {}, row(3.5));
+    for (const double at : {3.2, 2.8, 2.1}) QTest::mouseMove(again.window, row(at));
+    QCOMPARE(view->property("landing").toInt(), 2);
+    again.shot("14-drag");
+    again.settings.setTheme("light");
+    again.shot("14-drag-light");
+    again.settings.setTheme("dark");
+    QTest::mouseRelease(again.window, Qt::LeftButton, {}, row(2.1));
+    QTRY_COMPARE(order(again.workspace), "Web: b a d Mail: c Home:");
+    QCOMPARE(view->property("carried").toInt(), -1);
+
+    again.workspace.toggleProject(0);
+    again.key(Qt::Key_K, kMod);
+    again.type("Move terminal to");
+    again.key(Qt::Key_Return);
+    again.type("Web");
+    again.key(Qt::Key_Return);
+    QCOMPARE(order(again.workspace), "Web: b a d c Mail: Home:");
+  }
+
+  void opensThePreferredTool() {
+    App app;
+    QTRY_VERIFY(app.workspace.toolNames().contains("Claude Code"));
+    app.settings.addTool("Mine", "echo mine");
+    app.key(Qt::Key_T, kModShift);
+    QCOMPARE(app.workspace.terminalName(), "Mine");
+    app.settings.setTool("Claude Code");
+    app.key(Qt::Key_T, kModShift);
+    QCOMPARE(app.workspace.terminalName(), "Claude Code");
+  }
+
+  void selectsOnlyWhenDragged() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.run("echo one two");
+    const auto at = [&](double x) { return app.view->mapToScene({x, app.view->height() / 20}).toPoint(); };
+    const auto selected = [&] {
+      GhosttySelection selection{};
+      return ghostty_terminal_get(app.terminal()->handle(), GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS;
+    };
+    QTest::mousePress(app.window, Qt::LeftButton, {}, at(40));
+    QTest::mouseMove(app.window, at(41));
+    QVERIFY(!selected());
+    QTest::mouseMove(app.window, at(140));
+    QVERIFY(selected());
+    QTest::mouseRelease(app.window, Qt::LeftButton, {}, at(140));
+    QVERIFY(selected());
+    QTest::mouseClick(app.window, Qt::LeftButton, {}, at(40));
+    QVERIFY(!selected());
+  }
+
   void actsOnOtherProjects() {
     App app;
     QTRY_VERIFY(app.atPrompt());
@@ -511,7 +666,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.type("x");
     QTRY_COMPARE(app.cursor(), 6);
     // Rename asks for a name, so the box must keep the focus as the menu closes.
-    open(5);
+    open(6);
     app.key(Qt::Key_A, Qt::ControlModifier);
     app.type("logs");
     app.key(Qt::Key_Return);
