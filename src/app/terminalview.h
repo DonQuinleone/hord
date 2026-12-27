@@ -96,7 +96,12 @@ class TerminalView : public QQuickItem {
   QPoint cellAt(QPointF position) const;
   bool reportMouse(GhosttyMouseAction action, Qt::MouseButton button, QPointF position, Qt::KeyboardModifiers modifiers);
   void focusChanged(GhosttyFocusEvent event);
+  void drawRows(Scene* scene, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
+  void drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   void drawImages(Scene* scene);
+  bool cursorShown(const GhosttyRenderStateCursor& cursor) const;
+  bool cursorSolid(const GhosttyRenderStateCursor& cursor) const;
+  int pixels(qreal length) const { return qRound(length * ratio_); }
 
   QPointer<Session> session_;
   QPointer<Settings> settings_;
@@ -111,7 +116,9 @@ class TerminalView : public QQuickItem {
   QTimer animation_;
 
   QFont font_;
-  qreal cellWidth_ = 1, cellHeight_ = 1, ascent_ = 0;
+  // The size of a character in device pixels, and in the units Qt uses.
+  QSize cell_;
+  qreal ratio_ = 1, cellWidth_ = 1, cellHeight_ = 1;
   int columns_ = 0, lines_ = 0;
   bool redraw_ = true;
 

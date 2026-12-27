@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 
 #include <QAccessible>
 #include <QClipboard>
@@ -11,11 +12,9 @@
 #include <QHash>
 #include <QQuickWindow>
 #include <QSGImageNode>
-#include <QSGRectangleNode>
-#include <QSGTextNode>
-#include <QTextLayout>
 #include <QWheelEvent>
 
+#include "app/glyphs.h"
 #include "app/switcher.h"
 
 namespace {
@@ -24,11 +23,13 @@ constexpr qreal kPadding = 8;
 constexpr qreal kBar = 8;
 constexpr int kLinesPerNotch = 3;
 
-QColor colour(GhosttyColorRgb c) { return QColor(c.r, c.g, c.b); }
+Colour colour(GhosttyColorRgb c) { return {c.r, c.g, c.b, 255}; }
 
-QColor blend(const QColor& a, const QColor& b, qreal amount) {
-  return QColor::fromRgbF(a.redF() + (b.redF() - a.redF()) * amount, a.greenF() + (b.greenF() - a.greenF()) * amount,
-                          a.blueF() + (b.blueF() - a.blueF()) * amount);
+Colour colour(const QColor& c) { return {uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue()), 255}; }
+
+Colour blend(Colour a, Colour b, qreal amount) {
+  for (int i = 0; i < 4; ++i) a[i] = uint8_t(std::lround(a[i] + (b[i] - a[i]) * amount));
+  return a;
 }
 
 int lineCountOf(const hord::Terminal& terminal, size_t command) {
@@ -84,8 +85,7 @@ QImage readImage(GhosttyKittyGraphics graphics, uint32_t id) {
 // anything added later to a plain QSGNode.
 struct TerminalView::Scene : QSGTransformNode {
   struct Row {
-    QSGNode* back = new QSGTransformNode;
-    QSGNode* text = new QSGTransformNode;
+    Quads back, text;
   };
   struct Texture {
     uint64_t generation = 0;
@@ -93,29 +93,15 @@ struct TerminalView::Scene : QSGTransformNode {
   };
 
   Scene() {
-    for (auto* layer : {behind, backs, below, texts, above, cursor}) appendChildNode(layer);
+    for (QSGNode* layer : std::initializer_list<QSGNode*>{behind, backs, below, texts, above, cursor}) appendChildNode(layer);
   }
-  void setRows(size_t count) {
-    while (rows.size() > count) {
-      for (auto* node : {rows.back().back, rows.back().text}) {
-        node->parent()->removeChildNode(node);
-        delete node;
-      }
-      rows.pop_back();
-    }
-    while (rows.size() < count) {
-      rows.emplace_back();
-      backs->appendChildNode(rows.back().back);
-      texts->appendChildNode(rows.back().text);
-    }
-  }
-
   QSGNode* behind = new QSGTransformNode;
-  QSGNode* backs = new QSGTransformNode;
+  QuadLayer* backs = new QuadLayer;
   QSGNode* below = new QSGTransformNode;
-  QSGNode* texts = new QSGTransformNode;
+  QuadLayer* texts = new QuadLayer;
   QSGNode* above = new QSGTransformNode;
-  QSGNode* cursor = new QSGTransformNode;
+  QuadLayer* cursor = new QuadLayer;
+  GlyphSheet sheet;
   std::vector<Row> rows;
   QHash<uint32_t, Texture> textures;
   int cursorRow = -1;
@@ -191,26 +177,24 @@ void TerminalView::setAccent(const QColor& accent) {
 
 void TerminalView::measure() {
   if (!settings_ || !window()) return;
-  const qreal ratio = window()->effectiveDevicePixelRatio();
+  ratio_ = window()->effectiveDevicePixelRatio();
   font_ = QFont(settings_->font());
   font_.setPixelSize(std::max(1, qRound(settings_->fontSize())));
   font_.setKerning(false);
   font_.setFeature("liga", 0);
   font_.setFeature("calt", 0);
   font_.setHintingPreference(QFont::PreferNoHinting);
+  font_.setStyleStrategy(QFont::NoSubpixelAntialias);
   const QFontMetricsF metrics(font_);
-  const qreal advance = metrics.horizontalAdvance('M');
-  cellWidth_ = std::max(1.0, std::round(advance * ratio)) / ratio;
-  cellHeight_ = std::max(1.0, std::ceil((metrics.ascent() + metrics.descent()) * ratio)) / ratio;
-  ascent_ = std::round(metrics.ascent() * ratio) / ratio;
-  // Keep every character on the grid, whatever the font's exact width.
-  font_.setLetterSpacing(QFont::AbsoluteSpacing, cellWidth_ - advance);
+  cell_ = {std::max(1, pixels(metrics.horizontalAdvance('M'))), std::max(1, int(std::ceil((metrics.ascent() + metrics.descent()) * ratio_)))};
+  cellWidth_ = cell_.width() / ratio_;
+  cellHeight_ = cell_.height() / ratio_;
 
   columns_ = std::clamp(int((width() - 2 * kPadding - kBar) / cellWidth_), 2, 2000);
   lines_ = std::clamp(int((height() - 2 * kPadding) / cellHeight_), 1, 1000);
   if (session_ && width() > 0 && height() > 0) {
     session_->resize({static_cast<uint16_t>(columns_), static_cast<uint16_t>(lines_),
-                      static_cast<uint32_t>(qRound(cellWidth_ * ratio)), static_cast<uint32_t>(qRound(cellHeight_ * ratio))});
+                      static_cast<uint32_t>(cell_.width()), static_cast<uint32_t>(cell_.height())});
   }
   redraw();
 }
@@ -651,7 +635,6 @@ void TerminalView::drawImages(Scene* scene) {
   };
   std::vector<Placed> placed;
   QHash<uint32_t, Scene::Texture> used;
-  const qreal ratio = window()->effectiveDevicePixelRatio();
   while (ghostty_render_state_image_iterator_next(images_)) {
     const auto get = [this]<typename T>(GhosttyRenderStateImageData key, T value) {
       ghostty_render_state_image_get(images_, key, &value);
@@ -668,11 +651,10 @@ void TerminalView::drawImages(Scene* scene) {
       texture = {generation, std::shared_ptr<QSGTexture>(window()->createTextureFromImage(image))};
     }
     used.insert(id, texture);
-    const auto pixels = [&](GhosttyRenderStateImageData key) { return get(key, uint32_t{}) / ratio; };
     const QRectF target(
-        kPadding + kBar + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL, int32_t{}) * cellWidth_ + pixels(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X),
-        kPadding + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW, int32_t{}) * cellHeight_ + pixels(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y),
-        pixels(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH), pixels(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT));
+        pixels(kPadding + kBar) + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL, int32_t{}) * cell_.width() + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X, uint32_t{}),
+        pixels(kPadding) + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW, int32_t{}) * cell_.height() + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y, uint32_t{}),
+        get(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT, uint32_t{}));
     const QRectF source(get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y, uint32_t{}),
                         get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT, uint32_t{}));
     placed.push_back({get(GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER, GhosttyImageLayer{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_Z, int32_t{}), target, source, texture.texture});
@@ -714,8 +696,7 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
   }
 
   ghostty_render_state_update(state_, handle());
-  uint16_t columns = 0, lines = 0;
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
+  uint16_t lines = 0;
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
   GhosttyRenderStateColors theme{};
   theme.size = sizeof theme;
@@ -725,16 +706,55 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
   GhosttyRenderStateDirty dirty{};
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
-  const bool all = redraw_ || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
-  redraw_ = false;
-  scene->setRows(lines);
 
-  const QColor ground = colour(theme.background), ink = colour(theme.foreground);
-  const QColor band(settings_->colours()["block"].toString());
-  const QColor marked = blend(ground, ink, 0.35);
-  const bool cursorShown = cursor.visible && cursor.viewport_has_value && !session_->ended();
-  const int cursorRow = cursorShown ? cursor.viewport_y : -1;
-  const bool solid = cursorShown && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
+  const bool newFont = scene->sheet.use(font_, ratio_, cell_);
+  const bool all = std::exchange(redraw_, false) || newFont || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
+  scene->rows.resize(lines);
+  drawRows(scene, all, theme, cursor);
+  if (scene->sheet.full()) {
+    scene->sheet.clear();
+    drawRows(scene, true, theme, cursor);
+  }
+  const GhosttyRenderStateDirty done = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
+  ghostty_render_state_set(state_, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
+
+  // Characters are drawn pixel for pixel, so they have to start on one.
+  const QPointF corner = mapToScene({}) * ratio_;
+  QMatrix4x4 matrix;
+  matrix.scale(1 / ratio_);
+  matrix.translate(float(std::round(corner.x()) - corner.x()), float(std::round(corner.y()) - corner.y()));
+  scene->setMatrix(matrix);
+
+  const QSize size(pixels(width()), pixels(height()));
+  std::vector<const Quads*> backs, texts;
+  for (const auto& row : scene->rows) {
+    backs.push_back(&row.back);
+    texts.push_back(&row.text);
+  }
+  scene->backs->show(window(), scene->sheet, backs, size);
+  scene->texts->show(window(), scene->sheet, texts, size);
+  drawImages(scene);
+  drawCursor(scene, theme, cursor);
+  return scene;
+}
+
+bool TerminalView::cursorShown(const GhosttyRenderStateCursor& cursor) const {
+  return cursor.visible && cursor.viewport_has_value && !session_->ended();
+}
+
+bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
+  return cursorShown(cursor) && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
+}
+
+void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
+  uint16_t columns = 0;
+  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
+  const int lines = int(scene->rows.size());
+  const Colour ground = colour(theme.background), ink = colour(theme.foreground);
+  const Colour marked = blend(ground, ink, 0.35);
+  const Colour band = colour(QColor(settings_->colours()["block"].toString()));
+  const int cursorRow = cursorShown(cursor) ? cursor.viewport_y : -1;
+  const bool solid = cursorSolid(cursor);
 
   qint64 bandTop = -1, bandEnd = -1, offset = 0;
   std::vector<hord::Command> chosen;
@@ -751,6 +771,7 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     }
   }
 
+  const int left = pixels(kPadding + kBar);
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
   for (int y = 0; ghostty_render_state_row_iterator_next(rows_) && y < lines; ++y) {
     bool rowDirty = false;
@@ -760,18 +781,15 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     ghostty_render_state_row_set(rows_, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
 
     auto& row = scene->rows[size_t(y)];
-    clear(row.back);
-    clear(row.text);
-    const qreal top = kPadding + y * cellHeight_, left = kPadding + kBar;
-    const auto fill = [&](const QRectF& rect, const QColor& fillColour) {
-      auto* box = window()->createRectangleNode();
-      box->setRect(rect);
-      box->setColor(fillColour);
-      row.back->appendChildNode(box);
+    row.back.clear();
+    row.text.clear();
+    const int top = pixels(kPadding) + y * cell_.height();
+    const auto fill = [&](int x, int width, Colour with) {
+      row.back.push_back({int16_t(x), int16_t(top), int16_t(width), int16_t(cell_.height()), with});
     };
     if (y >= bandTop && y < bandEnd) {
-      fill({0, top, width(), cellHeight_}, band);
-      fill({0, top, kBar, cellHeight_}, accent_);
+      fill(0, pixels(width()), band);
+      fill(0, pixels(kBar), colour(accent_));
     }
 
     // The first column of a chosen command's own text on this row.
@@ -785,38 +803,12 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     selection.size = sizeof selection;
     const bool hasSelection = ghostty_render_state_row_get(rows_, GHOSTTY_RENDER_STATE_ROW_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS;
 
-    QSGTextNode* textNode = nullptr;
-    QString run;
-    QList<QTextLayout::FormatRange> formats;
-    int runStart = 0;
-    const auto flush = [&] {
-      if (!run.trimmed().isEmpty() || !formats.isEmpty()) {
-        QTextLayout layout(run, font_);
-        QTextOption option;
-        option.setWrapMode(QTextOption::NoWrap);
-        option.setFlags(QTextOption::IncludeTrailingSpaces);
-        layout.setTextOption(option);
-        layout.setFormats(formats);
-        layout.beginLayout();
-        auto line = layout.createLine();
-        line.setLineWidth(1e6);
-        layout.endLayout();
-        if (!textNode) {
-          textNode = window()->createTextNode();
-          textNode->setColor(ink);
-          textNode->setRenderType(QSGTextNode::QtRendering);
-          row.text->appendChildNode(textNode);
-        }
-        textNode->addTextLayout({left + runStart * cellWidth_, top + ascent_ - line.ascent()}, &layout);
-      }
-      run.clear();
-      formats.clear();
-    };
-
-    QColor backColour;
+    // No colour of its own is all zeros.
+    Colour backColour{};
     int backStart = 0;
-    const auto flushBack = [&](int until) {
-      if (backColour.isValid()) fill({left + backStart * cellWidth_, top, (until - backStart) * cellWidth_, cellHeight_}, backColour);
+    const auto endBack = [&](int until) {
+      if (backColour[3]) fill(left + backStart * cell_.width(), (until - backStart) * cell_.width(), backColour);
+      backStart = until;
     };
 
     ghostty_render_state_row_get(rows_, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells_);
@@ -829,87 +821,72 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
         buffer.len = 3;
         std::copy_n("\xef\xbf\xbd", 3, utf8);
       }
+      GhosttyStyle style{};
+      GhosttyColorRgb value{};
+      Colour fore = ink, back{};
       bool styled = false;
       ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_HAS_STYLING, &styled);
-      GhosttyStyle style{};
-      if (styled) ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
-
-      GhosttyColorRgb value{};
-      QColor fore = ink, back;
-      if (ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &value) == GHOSTTY_SUCCESS) fore = colour(value);
+      if (styled) {
+        ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_STYLE, &style);
+        if (ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_FG_COLOR, &value) == GHOSTTY_SUCCESS) fore = colour(value);
+      }
       if (ghostty_render_state_row_cells_get(cells_, GHOSTTY_RENDER_STATE_ROW_CELLS_DATA_BG_COLOR, &value) == GHOSTTY_SUCCESS) back = colour(value);
       if (style.flags & GHOSTTY_STYLE_FLAG_INVERSE) {
-        const QColor swap = back.isValid() ? back : ground;
+        const Colour swap = back[3] ? back : ground;
         back = fore;
         fore = swap;
       }
-      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fore = blend(fore, back.isValid() ? back : ground, 0.4);
+      if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fore = blend(fore, back[3] ? back : ground, 0.4);
       if (hasSelection && x >= selection.start_x && x <= selection.end_x) back = marked;
-      const bool underCursor = solid && y == cursorRow && x == cursor.viewport_x;
-      if (underCursor) fore = ground;
+      if (solid && y == cursorRow && x == cursor.viewport_x) fore = ground;
       if (back != backColour) {
-        flushBack(x);
+        endBack(x);
         backColour = back;
-        backStart = x;
       }
 
-      const bool empty = buffer.len == 0 || (style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE);
-      const bool plain = empty || (buffer.len == 1 && utf8[0] < 0x80);
-      const QString text = empty ? QStringLiteral(" ") : QString::fromUtf8(reinterpret_cast<const char*>(utf8), qsizetype(std::min(buffer.len, sizeof utf8)));
-      if (!plain) flush();
-      if (run.isEmpty()) runStart = x;
-      const int underline = GHOSTTY_STYLE_UNDERLINE(style);
-      const bool decorated = !empty || underline || (style.flags & (GHOSTTY_STYLE_FLAG_STRIKETHROUGH | GHOSTTY_STYLE_FLAG_OVERLINE));
-      if (decorated) {
-        QTextCharFormat format;
-        format.setForeground(fore);
-        if ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) || x >= boldFrom) format.setFontWeight(QFont::Bold);
-        if (style.flags & GHOSTTY_STYLE_FLAG_ITALIC) format.setFontItalic(true);
-        if (underline) format.setFontUnderline(true);
-        if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) format.setFontStrikeOut(true);
-        if (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) format.setFontOverline(true);
-        const int start = int(run.size()), length = int(text.size());
-        if (!formats.isEmpty() && formats.back().start + formats.back().length == start && formats.back().format == format) {
-          formats.back().length += length;
-        } else {
-          formats.append({start, length, format});
-        }
+      const int at = left + x * cell_.width();
+      if (const int kind = GHOSTTY_STYLE_UNDERLINE(style)) {
+        const auto& own = style.underline_color;
+        scene->sheet.addUnderline(row.text, at, top, kind,
+                                  own.tag == GHOSTTY_STYLE_COLOR_RGB       ? colour(own.value.rgb)
+                                  : own.tag == GHOSTTY_STYLE_COLOR_PALETTE ? colour(theme.palette[own.value.palette])
+                                                                           : fore);
       }
-      run += text;
-      if (!plain) flush();
+      if (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) scene->sheet.addOverline(row.text, at, top, fore);
+      if (buffer.len && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
+        const int look = ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) || x >= boldFrom ? GlyphSheet::Bold : 0) |
+                         (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? GlyphSheet::Italic : 0);
+        scene->sheet.add(row.text, at, top, {reinterpret_cast<const char*>(utf8), std::min(buffer.len, sizeof utf8)}, look, fore);
+      }
+      if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) scene->sheet.addStrikethrough(row.text, at, top, fore);
     }
-    flush();
-    flushBack(columns);
-  }
-  const GhosttyRenderStateDirty done = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-  ghostty_render_state_set(state_, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
-
-  drawImages(scene);
-
-  clear(scene->cursor);
-  if (cursorShown) {
-    const QRectF cell(kPadding + kBar + cursor.viewport_x * cellWidth_, kPadding + cursor.viewport_y * cellHeight_, cellWidth_, cellHeight_);
-    const QColor paint = theme.cursor_has_value ? colour(theme.cursor) : ink;
-    const auto add = [&](QSGNode* parent, const QRectF& rect) {
-      auto* box = window()->createRectangleNode();
-      box->setRect(rect);
-      box->setColor(paint);
-      parent->appendChildNode(box);
-    };
-    const qreal line = std::max(2.0, std::round(cellWidth_ / 8));
-    if (solid) {
-      add(scene->rows[size_t(cursorRow)].back, cell);
-    } else if (hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR) {
-      add(scene->cursor, {cell.x(), cell.y(), line, cell.height()});
-    } else if (hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) {
-      add(scene->cursor, {cell.x(), cell.bottom() - line, cell.width(), line});
-    } else {
-      add(scene->cursor, {cell.x(), cell.y(), cell.width(), line});
-      add(scene->cursor, {cell.x(), cell.bottom() - line, cell.width(), line});
-      add(scene->cursor, {cell.x(), cell.y(), line, cell.height()});
-      add(scene->cursor, {cell.right() - line, cell.y(), line, cell.height()});
+    endBack(columns);
+    if (solid && y == cursorRow) {
+      fill(left + cursor.viewport_x * cell_.width(), cell_.width(), theme.cursor_has_value ? colour(theme.cursor) : ink);
     }
   }
   scene->cursorRow = cursorRow;
-  return scene;
+}
+
+void TerminalView::drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
+  Quads quads;
+  if (cursorShown(cursor) && !cursorSolid(cursor)) {
+    const int width = cell_.width(), height = cell_.height(), line = std::max(pixels(2), width / 8);
+    const int x = pixels(kPadding + kBar) + cursor.viewport_x * width, y = pixels(kPadding) + cursor.viewport_y * height;
+    const auto add = [&](int atX, int atY, int w, int h) {
+      quads.push_back({int16_t(x + atX), int16_t(y + atY), int16_t(w), int16_t(h), colour(theme.cursor_has_value ? theme.cursor : theme.foreground)});
+    };
+    const bool active = hasActiveFocus() && !commandMode_;
+    if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR) {
+      add(0, 0, line, height);
+    } else if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) {
+      add(0, height - line, width, line);
+    } else {
+      add(0, 0, width, line);
+      add(0, height - line, width, line);
+      add(0, 0, line, height);
+      add(width - line, 0, line, height);
+    }
+  }
+  scene->cursor->show(window(), scene->sheet, {&quads}, {pixels(width()), pixels(height())});
 }

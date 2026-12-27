@@ -157,6 +157,9 @@ void Settings::loadKeys() {
 
 void Settings::save() {
   save_.stop();
+  // Pick up anything another program has written in the meantime.
+  load();
+  if (!readable_) return;
   pending_ = {};
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(values_).toJson()) < 0 || !file.commit()) {
