@@ -68,6 +68,27 @@ MenuBar {
         }
     }
 
+    readonly property Component macros: Component {
+        Menu {
+            id: list
+            property int row
+            title: qsTr("Macros")
+            function fill() {
+                clear();
+                for (const name of bar.settings.macroNames)
+                    addItem(bar.item.createObject(list, { does: "macro:" + name, text: name, row: -1 }));
+                if (count)
+                    addItem(bar.separator.createObject(list));
+                addItem(bar.item.createObject(list, { does: "edit-macros", more: true, row: -1 }));
+            }
+            Component.onCompleted: fill()
+            readonly property Connections watch: Connections {
+                target: bar.settings
+                function onKeysChanged() { list.fill(); }
+            }
+        }
+    }
+
     readonly property Component colours: Component {
         Menu {
             id: choice

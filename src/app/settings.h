@@ -15,6 +15,14 @@
 #include "app/keymap.h"
 #include "app/theme.h"
 
+// A command, and what becomes of what it prints: "copy", "secret" or "type".
+// "here" runs it in the terminal that is open, and "open" in a new one.
+struct Macro {
+  QString name;
+  QString command;
+  QString then;
+};
+
 class Settings : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -32,6 +40,7 @@ class Settings : public QObject {
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
   Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY keysChanged)
+  Q_PROPERTY(QStringList macroNames READ macroNames NOTIFY keysChanged)
   Q_PROPERTY(QString version READ version CONSTANT)
   Q_PROPERTY(QStringList credits READ credits CONSTANT)
   Q_PROPERTY(QVariantMap colours READ colours NOTIFY changed)
@@ -119,6 +128,8 @@ class Settings : public QObject {
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
   QList<HostSource> hostSources() const;
+  QList<Macro> macros() const;
+  QStringList macroNames() const;
   QJsonArray tools() const;
   // The AI tool to open first.
   QString tool() const { return value("tool", "").toString(); }
@@ -127,6 +138,8 @@ class Settings : public QObject {
   // These return what is wrong, or nothing.
   QString addHostSource(const HostSource& source);
   void removeHostSource(int index);
+  QString addMacro(const Macro& macro);
+  void removeMacro(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
   Q_INVOKABLE void removeTool(int index);
   QString addStartProject(const QString& name, const QString& folder);
@@ -165,6 +178,7 @@ class Settings : public QObject {
   QJsonValue value(const QString& key, const QJsonValue& fallback) const;
   void set(const QString& key, const QJsonValue& value);
   void setHostSources(const QList<HostSource>& sources);
+  void setMacros(const QList<Macro>& macros);
   void loadKeys();
   void save();
   void setKeys(const QString& action, const QList<int>& sequence);

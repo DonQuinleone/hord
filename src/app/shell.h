@@ -1,6 +1,8 @@
 #pragma once
 
-#include <QProcessEnvironment>
+#include <functional>
+
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 
@@ -15,3 +17,18 @@ QStringList markedShell(const QString& directory, QProcessEnvironment& environme
 // The same for the far end of an SSH connection, quoted as one argument for the
 // ssh command line. It carries the scripts with it.
 QString markedRemoteShell();
+
+struct ShellResult {
+  int status = 0;
+  // Whether it took too long.
+  bool stopped = false;
+  QByteArray output;
+  // What it said went wrong, in one line.
+  QString complaint;
+};
+
+// Runs a command with everything the user's own shell sets up, but without a
+// terminal. Nothing is called back once the parent is gone.
+QProcess* runInShell(const QString& command, const QString& folder, QProcessEnvironment environment, int timeout, QObject* parent,
+                     std::function<void(const ShellResult&)> done);
+void stopInShell(QProcess* process);

@@ -410,20 +410,11 @@ void TerminalView::copy(bool withCommand) {
 }
 
 void TerminalView::paste(bool sure) {
-  auto text = QGuiApplication::clipboard()->text().toUtf8();
+  const auto text = QGuiApplication::clipboard()->text().toUtf8();
   if (!session_ || text.isEmpty()) return;
-  // Without bracketed paste, each line would run as it arrives.
-  if (!sure && !mode(GHOSTTY_MODE_BRACKETED_PASTE) && !ghostty_paste_is_safe(text.constData(), size_t(text.size()))) return emit action("confirm-paste");
-  QByteArray out(text.size() + 16, Qt::Uninitialized);
-  size_t written = 0;
-  if (ghostty_paste_encode(text.data(), size_t(text.size()), mode(GHOSTTY_MODE_BRACKETED_PASTE), reinterpret_cast<uint8_t*>(out.data()),
-                           size_t(out.size()), &written) != GHOSTTY_SUCCESS) {
-    return;
-  }
-  out.truncate(qsizetype(written));
+  if (!session_->paste(text, sure)) return emit action("confirm-paste");
   leaveSelection();
   scrollToEnd();
-  session_->send(out);
 }
 
 bool TerminalView::run(const QString& id) {

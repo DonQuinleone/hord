@@ -6,6 +6,19 @@
 #include "app/settings.h"
 #include "app/workspace.h"
 
+namespace {
+
+// What can become of a macro's output, as the settings file names it.
+QList<std::pair<QString, QString>> outcomes() {
+  return {{"copy", Preferences::tr("Copy output")},
+          {"secret", Preferences::tr("Copy output as a secret")},
+          {"type", Preferences::tr("Type output")},
+          {"here", Preferences::tr("Run in this terminal")},
+          {"open", Preferences::tr("Run in a new terminal")}};
+}
+
+}  // namespace
+
 Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* parent) : QObject(parent), settings_(settings) {
   connect(settings, &Settings::changed, this, &Preferences::changed);
   connect(settings, &Settings::keysChanged, this, &Preferences::changed);
@@ -295,6 +308,32 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .fields = {{tr("Name")}, {tr("Command")}},
             .add = [=](const QStringList& values) { return settings->addTool(values.value(0), values.value(1)); },
             .remove = [=](int row) { settings->removeTool(row); }},
+       }},
+      {"macros",
+       tr("Macros"),
+       "play.rectangle",
+       {
+           {.id = "macros",
+            .title = tr("Macros"),
+            .kind = List,
+            .rows =
+                [=] {
+                  const auto names = outcomes();
+                  QList<Row> result;
+                  for (const auto& macro : settings->macros()) {
+                    const auto it = std::find_if(names.begin(), names.end(), [&](const auto& name) { return name.first == macro.then; });
+                    result.append({macro.name, (it == names.end() ? macro.then : it->second) + " · " + macro.command, "macro"});
+                  }
+                  return result;
+                },
+            .ways =
+                [=] {
+                  QList<Way> result;
+                  for (const auto& [id, title] : outcomes()) result.append({id, title, {{tr("Name")}, {tr("Command")}}});
+                  return result;
+                },
+            .add = [=](const QStringList& values) { return settings->addMacro({values.value(1), values.value(2), values.value(0)}); },
+            .remove = [=](int row) { settings->removeMacro(row); }},
        }},
   };
 }

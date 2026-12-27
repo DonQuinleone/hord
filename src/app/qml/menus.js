@@ -1,11 +1,11 @@
 .pragma library
 
 // The same menus on both systems. "…" marks an action that asks for something
-// more, "-" is a separator, and "tools" and "colours" become submenus.
+// more, "-" is a separator, and "tools", "colours" and "macros" become submenus.
 const menus = [
     [QT_TR_NOOP("File"), ["new-shell", "new-tool", "tools", "hosts…", "new-project…", "-", "rename…", "close-terminal"]],
     [QT_TR_NOOP("Edit"), ["copy", "copy-with-command", "paste"]],
-    [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "command-mode"]],
+    [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "command-mode", "-", "macros"]],
     [QT_TR_NOOP("View"), ["search…", "toggle-projects", "compact-projects", "wider-projects", "narrower-projects", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
     [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "collapse-project", "move-project-up", "move-project-down", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
     [QT_TR_NOOP("Window"), ["next-terminal", "previous-terminal", "-", "move-up", "move-down", "move-terminal…", "-", "minimise"]],
@@ -27,7 +27,7 @@ function fill(menu, items, make, row) {
     for (const item of items) {
         if (item === "-")
             menu.addItem(make.separator.createObject(place));
-        else if (item === "tools" || item === "colours")
+        else if (["tools", "colours", "macros"].includes(item))
             menu.addMenu(make[item].createObject(menu, { row: row }));
         else
             menu.addItem(make.item.createObject(place, { does: item.replace("…", ""), more: item.endsWith("…"), row: row }));

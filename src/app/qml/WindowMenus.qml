@@ -137,6 +137,28 @@ MenuBar {
         }
     }
 
+    readonly property Component macros: Component {
+        Sheet {
+            id: list
+            property int row
+            title: qsTr("Macros")
+            function fill() {
+                while (count)
+                    removeItem(itemAt(0));
+                for (const name of bar.settings.macroNames)
+                    addItem(bar.item.createObject(list.contentItem, { does: "macro:" + name, text: name, row: -1 }));
+                if (count)
+                    addItem(bar.separator.createObject(list.contentItem));
+                addItem(bar.item.createObject(list.contentItem, { does: "edit-macros", more: true, row: -1 }));
+            }
+            Component.onCompleted: fill()
+            Connections {
+                target: bar.settings
+                function onKeysChanged() { list.fill(); }
+            }
+        }
+    }
+
     readonly property Component colours: Component {
         Sheet {
             id: choice

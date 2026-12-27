@@ -145,7 +145,7 @@ void Settings::set(const QString& key, const QJsonValue& value) {
   if (values_.value(key) == value) return;
   values_[key] = value;
   pending_[key] = value;
-  if (key == "keys" || key == "keymap") loadKeys();
+  if (key == "keys" || key == "keymap" || key == "macros") loadKeys();
   emit changed();
   if (readable_) save_.start();
 }
@@ -240,6 +240,45 @@ void Settings::removeHostSource(int index) {
   setHostSources(list);
 }
 
+QList<Macro> Settings::macros() const {
+  QList<Macro> result;
+  for (const auto& written : value("macros", QJsonArray()).toArray()) {
+    const auto entry = written.toObject();
+    result.append({entry["name"].toString(), entry["command"].toString(), entry["then"].toString("copy")});
+  }
+  return result;
+}
+
+QStringList Settings::macroNames() const {
+  QStringList result;
+  for (const auto& macro : macros()) result.append(macro.name);
+  return result;
+}
+
+void Settings::setMacros(const QList<Macro>& macros) {
+  QJsonArray list;
+  for (const auto& macro : macros) list.append(QJsonObject{{"name", macro.name}, {"command", macro.command}, {"then", macro.then}});
+  set("macros", list);
+}
+
+QString Settings::addMacro(const Macro& macro) {
+  const Macro added{macro.name.trimmed(), macro.command.trimmed(), macro.then};
+  if (added.name.isEmpty()) return tr("Name missing");
+  if (added.command.isEmpty()) return tr("Command missing");
+  // Shortcuts find a macro by its name.
+  if (macroNames().contains(added.name)) return tr("There is a macro called %1").arg(added.name);
+  setMacros(macros() << added);
+  return {};
+}
+
+void Settings::removeMacro(int index) {
+  auto list = macros();
+  if (index < 0 || index >= list.size()) return;
+  resetShortcut(kMacroPrefix + list[index].name);
+  list.removeAt(index);
+  setMacros(list);
+}
+
 QString Settings::addTool(const QString& name, const QString& command) {
   if (command.trimmed().isEmpty()) return tr("Command missing");
   auto list = tools();
@@ -277,20 +316,22 @@ QString Settings::label(const QString& action) {
   for (const auto& entry : Keymap::actions()) {
     if (action == entry.id) return tr(entry.label);
   }
-  return {};
+  return action.startsWith(kMacroPrefix) ? tr("Run macro: %1").arg(action.mid(kMacroPrefix.size())) : QString();
 }
 
 QVariantList Settings::shortcuts() const {
   const auto own = values_.value("keys").toObject()["terminal"].toObject();
   QVariantList result;
-  for (const auto& entry : Keymap::actions()) {
-    const bool changed = std::any_of(own.begin(), own.end(), [&](const QJsonValue& value) { return value.toString() == entry.id; });
-    result.append(QVariantMap{{"id", entry.id},
-                              {"label", tr(entry.label)},
-                              {"keys", keymap_.shortcut(entry.id)},
-                              {"commandKeys", keymap_.shortcuts(entry.id, Keymap::CommandMode).join(", ")},
+  const auto add = [&](const QString& id) {
+    const bool changed = std::any_of(own.begin(), own.end(), [&](const QJsonValue& value) { return value.toString() == id; });
+    result.append(QVariantMap{{"id", id},
+                              {"label", label(id)},
+                              {"keys", keymap_.shortcut(id)},
+                              {"commandKeys", keymap_.shortcuts(id, Keymap::CommandMode).join(", ")},
                               {"changed", changed}});
-  }
+  };
+  for (const auto& name : macroNames()) add(kMacroPrefix + name);
+  for (const auto& entry : Keymap::actions()) add(entry.id);
   return result;
 }
 

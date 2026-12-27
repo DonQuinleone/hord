@@ -27,8 +27,8 @@ qt_add_library(hord-app STATIC)
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 20)
-  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm src/app/macsurround.mm)
-  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm src/app/macsurround.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
+  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsettings.mm src/app/macsurround.mm)
+  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsettings.mm src/app/macsurround.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
   target_link_libraries(hord-app PRIVATE "-framework AppKit")
   set(menus src/app/qml/MacMenus.qml)
 else()
@@ -44,7 +44,9 @@ qt_add_qml_module(hord-app
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
     src/app/logos.cpp src/app/logos.h
+    src/app/macros.cpp src/app/macros.h
     src/app/preferences.cpp src/app/preferences.h
+    src/app/secret.cpp src/app/secret.h
     src/app/session.cpp src/app/session.h
     src/app/settings.cpp src/app/settings.h
     src/app/shell.cpp src/app/shell.h
