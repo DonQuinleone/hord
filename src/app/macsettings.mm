@@ -1,5 +1,7 @@
 #import <AppKit/AppKit.h>
 
+#include <algorithm>
+
 #include "app/logos.h"
 #include "app/preferences.h"
 #include "app/settings.h"
@@ -237,7 +239,9 @@ static int qtModifiers(NSEvent* event) {
 }
 @end
 
-// Rows that can be added and removed.
+static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
+
+// Rows that can be added, removed and put in order.
 @interface HordList : NSViewController <NSTableViewDataSource, NSTableViewDelegate>
 @end
 
@@ -264,15 +268,25 @@ static int qtModifiers(NSEvent* event) {
   _table.headerView = nil;
   _table.usesAutomaticRowHeights = YES;
   _table.accessibilityLabel = _item->title.toNSString();
-  NSScrollView* scroll = scrolling(_table, 118);
+  NSScrollView* scroll = scrolling(_table, _item->move ? 214 : 118);
   NSStackView* all = stack(NSUserInterfaceLayoutOrientationVertical, @[ title, scroll ]);
   if (_item->remove) {
-    _buttons = [NSSegmentedControl segmentedControlWithImages:@[ [NSImage imageNamed:NSImageNameAddTemplate], [NSImage imageNamed:NSImageNameRemoveTemplate] ]
+    NSMutableArray* images = [NSMutableArray arrayWithObjects:[NSImage imageNamed:NSImageNameAddTemplate], [NSImage imageNamed:NSImageNameRemoveTemplate], nil];
+    if (_item->move) {
+      [images addObject:[NSImage imageWithSystemSymbolName:@"chevron.up" accessibilityDescription:text("Move Up")]];
+      [images addObject:[NSImage imageWithSystemSymbolName:@"chevron.down" accessibilityDescription:text("Move Down")]];
+      [_table registerForDraggedTypes:@[ kRow ]];
+    }
+    _buttons = [NSSegmentedControl segmentedControlWithImages:images
                                                  trackingMode:NSSegmentSwitchTrackingMomentary
                                                        target:self
                                                        action:@selector(pressed)];
     [_buttons setToolTip:text("Add") forSegment:0];
     [_buttons setToolTip:text("Remove") forSegment:1];
+    if (_item->move) {
+      [_buttons setToolTip:text("Move Up") forSegment:2];
+      [_buttons setToolTip:text("Move Down") forSegment:3];
+    }
     [_buttons imageForSegment:0].accessibilityDescription = text("Add");
     [_buttons imageForSegment:1].accessibilityDescription = text("Remove");
     [all addArrangedSubview:_buttons];
@@ -297,10 +311,37 @@ static int qtModifiers(NSEvent* event) {
   if (detail) view.textField.textColor = NSColor.secondaryLabelColor;
   return view;
 }
-- (void)enableButtons { [_buttons setEnabled:_table.selectedRow >= 0 forSegment:1]; }
+- (void)enableButtons {
+  const NSInteger row = _table.selectedRow;
+  [_buttons setEnabled:row >= 0 forSegment:1];
+  if (!_item->move) return;
+  [_buttons setEnabled:row > 0 forSegment:2];
+  [_buttons setEnabled:row >= 0 && row + 1 < _rows.size() forSegment:3];
+}
+- (void)move:(NSInteger)from to:(NSInteger)to {
+  [_table selectRowIndexes:[NSIndexSet indexSetWithIndex:to] byExtendingSelection:NO];
+  _item->move(int(from), int(to));
+  [_table scrollRowToVisible:to];
+}
+- (id<NSPasteboardWriting>)tableView:(NSTableView*)table pasteboardWriterForRow:(NSInteger)row {
+  if (!_item->move) return nil;
+  NSPasteboardItem* dragged = [NSPasteboardItem new];
+  [dragged setString:@(row).stringValue forType:kRow];
+  return dragged;
+}
+- (NSDragOperation)tableView:(NSTableView*)table validateDrop:(id<NSDraggingInfo>)info proposedRow:(NSInteger)row proposedDropOperation:(NSTableViewDropOperation)operation {
+  return info.draggingSource == table && operation == NSTableViewDropAbove ? NSDragOperationMove : NSDragOperationNone;
+}
+- (BOOL)tableView:(NSTableView*)table acceptDrop:(id<NSDraggingInfo>)info row:(NSInteger)row dropOperation:(NSTableViewDropOperation)operation {
+  const NSInteger from = [info.draggingPasteboard stringForType:kRow].integerValue;
+  const NSInteger to = row > from ? row - 1 : row;
+  if (to != from) [self move:from to:to];
+  return to != from;
+}
 - (void)tableViewSelectionDidChange:(NSNotification*)notification { [self enableButtons]; }
 
 - (void)pressed {
+  if (const NSInteger row = _table.selectedRow; _buttons.selectedSegment >= 2) return [self move:row to:_buttons.selectedSegment == 2 ? row - 1 : row + 1];
   if (_buttons.selectedSegment == 1) {
     if (_table.selectedRow >= 0) _item->remove(int(_table.selectedRow));
     return;
@@ -568,13 +609,19 @@ static int qtModifiers(NSEvent* event) {
   grid.columnSpacing = 8;
   grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
   [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
+  const bool columns = std::any_of(_page->items.begin(), _page->items.end(), [](const Item& item) {
+    return item.kind == Preferences::Choice || item.kind == Preferences::Picker || item.kind == Preferences::Number;
+  });
   for (qsizetype i = 0; i < _page->items.size(); ++i) {
     const auto& item = _page->items[i];
     NSString* title = item.title.toNSString();
     NSView* control = nil;
     BOOL wide = NO, named = NO;
     switch (item.kind) {
-      case Preferences::Switch: control = [NSButton checkboxWithTitle:title target:self action:@selector(switched:)]; break;
+      case Preferences::Switch:
+        control = [NSButton checkboxWithTitle:title target:self action:@selector(switched:)];
+        wide = !columns;
+        break;
       case Preferences::Button:
         control = [NSButton buttonWithTitle:title target:self action:@selector(pressed:)];
         // Belongs with the list above it.

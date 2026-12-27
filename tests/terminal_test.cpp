@@ -321,6 +321,30 @@ void clearedCommandsAreForgotten() {
   EXPECT_EQ(terminal.output(0, true), "$ id\nuid=0");
 }
 
+// Nothing marks the prompts here. What was typed before the screen was cleared
+// must not come back when long output is written over it.
+void clearingLeavesNoCommandsBehind() {
+  Terminal terminal(40, 8);
+  constexpr std::string_view prompt = "\x1b[31mroot web\x1b[0m\r\n# ";
+  feed(terminal, prompt);
+  for (int i = 0; i < 5; ++i) {
+    type(terminal, "true");
+    enter(terminal, "", prompt);
+  }
+  type(terminal, "clear");
+  enter(terminal, "\x1b[H\x1b[2J", prompt);
+  type(terminal, "list");
+  std::string output, expected;
+  for (int i = 0; i < 30; ++i) {
+    output += "file " + std::to_string(i) + std::string(40, '.') + "\r\n";
+    expected += "file " + std::to_string(i) + std::string(40, '.') + (i < 29 ? "\n" : "");
+  }
+  enter(terminal, output, prompt);
+  const auto commands = terminal.commands();
+  EXPECT_EQ(commands.back().text, "list");
+  EXPECT_EQ(terminal.output(commands.size() - 1), expected);
+}
+
 void findsPromptsOfTwoLines() {
   Terminal terminal(80, 40);
   feed(terminal, "Last login: today\r\n");
@@ -449,6 +473,7 @@ int main() {
   shellMarksLeaveOutRightPromptsAndContinuations();
   commandsInsideAnSshSessionAreFound();
   clearedCommandsAreForgotten();
+  clearingLeavesNoCommandsBehind();
   findsPromptsOfTwoLines();
   keepsOutputThatOnlyLooksLikeAPrompt();
   ignoresEmptyLines();

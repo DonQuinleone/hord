@@ -145,6 +145,8 @@ Window {
             property Item shortcuts
             // With large text, each label goes above its control.
             readonly property bool narrow: width < window.unit * 34
+            // Whether any control has a label beside it to line up with.
+            readonly property bool columns: window.shown.items.some(item => [Preferences.Choice, Preferences.Picker, Preferences.Number].includes(item.kind))
             readonly property real labelWidth: width * 0.34
             width: view.width - window.unit * 0.8
             spacing: window.unit
@@ -160,7 +162,7 @@ Window {
                     readonly property bool above: named && form.narrow
                     // A button after a list belongs with it.
                     readonly property bool listed: modelData.kind === Preferences.Button && window.shown.items[index - 1]?.kind === Preferences.List
-                    readonly property bool indented: !wide && !listed && !form.narrow
+                    readonly property bool indented: !wide && !listed && !form.narrow && form.columns
                     visible: (window.revision, window.preferences.applies(modelData.id))
                     width: form.width
                     height: control.y + control.height
@@ -288,7 +290,9 @@ Window {
             property var way: null
             spacing: window.unit * 0.6
             Label { width: parent.width; text: list.entry.title; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
+            readonly property int count: all.count
             Repeater {
+                id: all
                 model: (window.revision, window.preferences.rows(list.entry.id))
                 delegate: Item {
                     id: row
@@ -297,7 +301,7 @@ Window {
                     width: parent.width
                     height: Math.max(window.unit * 2.4, detail.y + detail.height + window.unit * 0.4)
                     readonly property real start: symbol.visible ? window.unit * 2 : 0
-                    readonly property real room: (remove.visible ? remove.x - window.unit : width) - start
+                    readonly property real room: (moves.visible ? moves.x - window.unit : remove.visible ? remove.x - window.unit : width) - start
                     // The detail goes beneath the name where both don't fit on one line.
                     readonly property bool stacked: title.implicitWidth + window.unit + detail.implicitWidth > room
                     Icon {
@@ -320,6 +324,24 @@ Window {
                         elide: Text.ElideNone
                         text: row.modelData.detail
                         color: window.settings.colours.soft
+                    }
+                    Row {
+                        id: moves
+                        visible: list.entry.moves
+                        anchors { right: remove.left; rightMargin: window.unit * 0.6 }
+                        spacing: window.unit * 0.6
+                        Press {
+                            text: "↑"
+                            enabled: row.index > 0
+                            Accessible.name: qsTr("Move %1 up").arg(row.modelData.name)
+                            onClicked: window.preferences.move(list.entry.id, row.index, row.index - 1)
+                        }
+                        Press {
+                            text: "↓"
+                            enabled: row.index < list.count - 1
+                            Accessible.name: qsTr("Move %1 down").arg(row.modelData.name)
+                            onClicked: window.preferences.move(list.entry.id, row.index, row.index + 1)
+                        }
                     }
                     Press {
                         id: remove

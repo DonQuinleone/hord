@@ -80,6 +80,7 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 | Collapse or expand project | Cmd+Option+B | Alt+Shift+B |
 | Show or hide the project list | Cmd+B | Ctrl+Shift+B |
 | Compact project list | Cmd+Shift+B | Ctrl+Alt+Shift+B |
+| Show or hide the status bar | Cmd+/ | |
 | Wider or narrower project list | Cmd+Option+Right, Cmd+Option+Left | Alt+Shift+Right, Alt+Shift+Left |
 | Paste | Cmd+V | Ctrl+Shift+V |
 | Bigger, smaller or normal text | Cmd+=, Cmd+-, Cmd+0 | Ctrl+=, Ctrl+-, Ctrl+0 |
@@ -178,6 +179,22 @@ The first three run out of sight, with your shell's settings and in the folder o
 
 Several lines are typed only where the program treats them as one paste. Otherwise each line would run as it arrived, so Hord types nothing and says so.
 
+## Status bar
+
+The bar at the bottom shows the project and terminal, the git branch, a few shortcuts and the time. Choose what it shows, and in which order, under Status Bar in the settings or by right-clicking it. It can also show:
+
+- **Folder**, where the terminal is now.
+- **Host**, the computer that the terminal was opened on.
+- **Last command**, whether it worked, for shells that mark their commands.
+- **Command**, the first line that a command of yours prints, such as a battery level or a Kubernetes context. It runs in the terminal's folder every 30 seconds, and whenever you change terminal or folder.
+- **Space**, which pushes what follows it to the right.
+
+![The status bar settings on macOS](images/status-macos.png)
+
+When there isn't room for everything, shortcuts go first and then whatever doesn't fit.
+
+Cmd+/ hides the bar and brings it back. On Linux, use the View menu or choose a shortcut of your own. While it is hidden, messages such as "5 lines copied" appear in the corner.
+
 ## Themes
 
 Theme in the View menu lists Hord's own two themes and more than 1,300 others, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
@@ -246,6 +263,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "compactProjects": false,
   "projectWidth": 13.5,
   "optionAsAlt": "left",
+  "statusParts": ["terminal", "branch", "space", { "name": "Battery", "command": "battery-level", "every": 60 }, "time"],
   "macros": [{ "name": "Bank password", "command": "pass show bank", "then": "secret" }],
   "tools": [{ "name": "My agent", "command": "my-agent --chat", "icon": "tool" }],
   "keys": {
@@ -264,6 +282,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.
 - `hosts` lists sources: `ssh-config`, `known-hosts`, `ansible`, `terraform`, `tailscale`, `netbird`, `coder` or `command`.
 - `markedHosts` takes what follows `ssh`, or the name of a group or source as Hord shows it.
+- `statusParts` can hold `terminal`, `branch`, `folder`, `host`, `result`, `time`, `hints`, `space` and commands. `every` is in seconds.
+- `showStatusBar` can be `false`.
 - `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
 - `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 

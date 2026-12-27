@@ -240,6 +240,58 @@ void Settings::removeHostSource(int index) {
   setHostSources(list);
 }
 
+QString StatusPart::label() const {
+  if (id == "terminal") return Settings::tr("Project and terminal");
+  if (id == "branch") return Settings::tr("Git branch");
+  if (id == "folder") return Settings::tr("Folder");
+  if (id == "host") return Settings::tr("Host");
+  if (id == "result") return Settings::tr("Last command");
+  if (id == "time") return Settings::tr("Time");
+  if (id == "hints") return Settings::tr("Shortcuts");
+  if (id == "space") return Settings::tr("Space");
+  return name;
+}
+
+QList<StatusPart> Settings::statusParts() const {
+  QList<StatusPart> result;
+  for (const auto& written : value("statusParts", QJsonArray{"terminal", "branch", "space", "hints", "time"}).toArray()) {
+    const auto entry = written.toObject();
+    if (!entry.isEmpty()) result.append({"command", entry["name"].toString(), entry["command"].toString(), std::max(1, entry["every"].toInt(30))});
+    else if (StatusPart part{written.toString()}; !part.label().isEmpty()) result.append(part);
+  }
+  return result;
+}
+
+void Settings::setStatusParts(const QList<StatusPart>& parts) {
+  QJsonArray list;
+  for (const auto& part : parts) {
+    if (part.id == "command") list.append(QJsonObject{{"name", part.name}, {"command", part.command}, {"every", part.every}});
+    else list.append(part.id);
+  }
+  set("statusParts", list);
+}
+
+QString Settings::addStatusPart(const StatusPart& part) {
+  if (part.id == "command" && part.name.trimmed().isEmpty()) return tr("Name missing");
+  if (part.id == "command" && part.command.trimmed().isEmpty()) return tr("Command missing");
+  setStatusParts(statusParts() << part);
+  return {};
+}
+
+void Settings::moveStatusPart(int from, int to) {
+  auto parts = statusParts();
+  if (from < 0 || to < 0 || from >= parts.size() || to >= parts.size()) return;
+  parts.move(from, to);
+  setStatusParts(parts);
+}
+
+void Settings::removeStatusPart(int index) {
+  auto parts = statusParts();
+  if (index < 0 || index >= parts.size()) return;
+  parts.removeAt(index);
+  setStatusParts(parts);
+}
+
 QList<Macro> Settings::macros() const {
   QList<Macro> result;
   for (const auto& written : value("macros", QJsonArray()).toArray()) {

@@ -77,7 +77,7 @@ MenuBar {
                 clear();
                 for (const name of bar.settings.macroNames)
                     addItem(bar.item.createObject(list, { does: "macro:" + name, text: name, row: -1 }));
-                if (count)
+                if (bar.settings.macroNames.length)
                     addItem(bar.separator.createObject(list));
                 addItem(bar.item.createObject(list, { does: "edit-macros", more: true, row: -1 }));
             }

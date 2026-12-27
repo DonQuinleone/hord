@@ -27,8 +27,15 @@ struct ShellResult {
   QString complaint;
 };
 
-// Runs a command with everything the user's own shell sets up, but without a
-// terminal. Nothing is called back once the parent is gone.
+// Printed before a command's own output, because a shell may greet the user
+// first.
+constexpr char kShellMark = 0x1e;
+
+// Starts a command with everything the user's own shell sets up, but without a
+// terminal.
+QProcess* startInShell(const QString& command, const QString& folder, QProcessEnvironment environment, QObject* parent);
+// Does the same and waits for it to end, with nothing to read. Nothing is
+// called back once the parent is gone.
 QProcess* runInShell(const QString& command, const QString& folder, QProcessEnvironment environment, int timeout, QObject* parent,
                      std::function<void(const ShellResult&)> done);
 void stopInShell(QProcess* process);
