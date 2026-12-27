@@ -785,12 +785,26 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     for (int i = 0; i < 5; ++i) press(Qt::Key_Tab);
     press(Qt::Key_Return);
     QCOMPARE(app.settings.fontSize(), 29);
+    press(Qt::Key_Tab);
+    press(Qt::Key_Tab);
+    press(Qt::Key_Return);
+    QCOMPARE(app.settings.transparency(), 5);
+    QCOMPARE(app.settings.glass()["ground"].value<QColor>().alphaF(), 0.95f);
     QFile saved(app.settings.path());
     QTRY_VERIFY(saved.exists());
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QVERIFY(!saved.readAll().contains("keys"));
 
     open("terminal");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursor(), "bar");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorBlink(), "on");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorTrail(), "short");
     press(Qt::Key_Tab);
     press(Qt::Key_Space);
     QVERIFY(!app.settings.markCommands());
@@ -930,12 +944,40 @@ stty sane
     QCOMPARE(keys("\\033[>1u"), "ready 1b 5b 31 30 31 3b 39 75 61");
   }
 
+  void showsTheChosenCursor() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    const auto shape = [&] {
+      GhosttyRenderState state = nullptr;
+      ghostty_render_state_new(nullptr, &state);
+      ghostty_render_state_update(state, app.terminal()->handle());
+      GhosttyRenderStateCursor cursor{};
+      cursor.size = sizeof cursor;
+      ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
+      ghostty_render_state_free(state);
+      return cursor.visual_style;
+    };
+    QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_BLOCK);
+    app.settings.setCursor("bar");
+    QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_BAR);
+    // A program's own choice comes first, until it gives it up.
+    app.run("printf '\\033[4 q'");
+    QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_UNDERLINE);
+    app.settings.setCursor("outline");
+    QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_UNDERLINE);
+    app.run("printf '\\033[0 q'");
+    QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
+  }
+
   void hasReadableThemes() {
-    QVERIFY(Theme::all().size() > 60);
+    QVERIFY(Theme::all().size() > 1000);
     for (const auto& theme : Theme::all()) {
       const auto colour = [&](const char* name) { return theme.window[name].value<QColor>(); };
+      // A few borrowed grounds are too close to the middle for any text to
+      // reach the usual contrast. What is written there gets the best there is.
+      const auto best = std::max(Theme::contrast(Qt::white, colour("ground")), Theme::contrast(Qt::black, colour("ground")));
       for (const char* ground : {"ground", "panel", "raised"}) {
-        QVERIFY2(Theme::contrast(colour("text"), colour(ground)) >= 7, qPrintable(theme.name + " text on " + ground));
+        QVERIFY2(Theme::contrast(colour("text"), colour(ground)) >= (ground == QString("ground") ? std::min(best, 7.0) : 7), qPrintable(theme.name + " text on " + ground));
         QVERIFY2(Theme::contrast(colour("soft"), colour(ground)) >= 4.5, qPrintable(theme.name + " soft on " + ground));
       }
       for (const auto& project : theme.projects) {

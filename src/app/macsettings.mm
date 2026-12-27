@@ -547,6 +547,8 @@ static int qtModifiers(NSEvent* event) {
   Settings* _settings;
   NSMutableArray* _controls;
   NSGridView* _grid;
+  // Whether the number field in use holds something not yet applied.
+  BOOL _typed;
 }
 
 - (instancetype)initWithPage:(const Preferences::Page*)page settings:(Settings*)settings {
@@ -692,7 +694,7 @@ static int qtModifiers(NSEvent* event) {
       case Preferences::Number: {
         NSStackView* both = _controls[i];
         NSTextField* field = both.arrangedSubviews[0];
-        if (!field.currentEditor) field.stringValue = plain(value.toDouble());
+        if (!(_typed && field.currentEditor)) field.stringValue = plain(value.toDouble());
         ((NSStepper*)both.arrangedSubviews[1]).doubleValue = value.toDouble();
         break;
       }
@@ -725,10 +727,11 @@ static int qtModifiers(NSEvent* event) {
   [self.view.window performClose:nil];
   return YES;
 }
+- (void)controlTextDidChange:(NSNotification*)notification { _typed = YES; }
 - (void)controlTextDidEndEditing:(NSNotification*)notification {
   NSTextField* field = notification.object;
   NSNumber* number = [[NSNumberFormatter new] numberFromString:field.stringValue];
-  if (number) [self itemOf:field].set(number.doubleValue);
+  if (std::exchange(_typed, NO) && number) [self itemOf:field].set(number.doubleValue);
   [self refresh];
 }
 @end

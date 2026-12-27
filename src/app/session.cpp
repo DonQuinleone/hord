@@ -205,6 +205,7 @@ void Session::connected() {
 void Session::sendSettings() {
   const char keep = settings_->keepRunning() ? 1 : 0;
   write(Frame::Keep, {&keep, 1});
+  if (terminal_) terminal_->setCursorShape(settings_->cursorStyle());
   auto colours = encodeColours(settings_->terminalColours());
   if (colours == colours_) return;
   colours_ = std::move(colours);
@@ -323,6 +324,7 @@ void Session::handle(Frame type, std::string_view body) {
 void Session::listen() {
   auto* handle = terminal_->handle();
   terminal_->setColours(settings_->terminalColours());
+  terminal_->setCursorShape(settings_->cursorStyle());
   terminal_->owner = this;
   const GhosttyTerminalTitleChangedFn title = [](GhosttyTerminal, void* self) {
     emit sessionOf(self)->titleChanged();

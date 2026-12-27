@@ -14,7 +14,7 @@ Rectangle {
     property real dragged: -1
     readonly property bool compact: dragged >= 0 ? dragged < unit * 7 : settings.compactProjects
     implicitWidth: compact ? unit * 3.8 : Math.min(dragged >= 0 ? Math.max(dragged, unit * 8) : unit * settings.projectWidth, Window.width * 0.6)
-    color: settings.colours.panel
+    color: settings.glass.panel
 
     TapHandler {
         acceptedButtons: Qt.RightButton

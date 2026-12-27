@@ -59,6 +59,8 @@ class Terminal {
   void resize(uint16_t columns, uint16_t rows, uint32_t cellWidth, uint32_t cellHeight);
 
   void setColours(const Colours& colours);
+  // Applies until a program asks for a shape of its own.
+  void setCursorShape(GhosttyCursorStyle shape);
 
   // Readies what an ended program left behind for a new one to carry on below.
   void settle();

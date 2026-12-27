@@ -1,7 +1,6 @@
 #include "app/terminalview.h"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <utility>
 
@@ -11,7 +10,10 @@
 #include <QGuiApplication>
 #include <QHash>
 #include <QQuickWindow>
+#include <QSGGeometryNode>
 #include <QSGImageNode>
+#include <QSGVertexColorMaterial>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 #include "app/glyphs.h"
@@ -22,6 +24,7 @@ namespace {
 constexpr qreal kPadding = 8;
 constexpr qreal kBar = 8;
 constexpr int kLinesPerNotch = 3;
+constexpr int kBlinkTime = 1000;
 
 Colour colour(GhosttyColorRgb c) { return {c.r, c.g, c.b, 255}; }
 
@@ -35,6 +38,34 @@ Colour blend(Colour a, Colour b, qreal amount) {
 int lineCountOf(const hord::Terminal& terminal, size_t command) {
   const auto output = terminal.output(command);
   return output.empty() ? 0 : int(std::count(output.begin(), output.end(), '\n')) + 1;
+}
+
+struct TrailPoint {
+  QPointF at;
+  uint8_t alpha;
+};
+
+// The points around the outside, in order.
+std::vector<TrailPoint> hull(std::vector<TrailPoint> points) {
+  std::sort(points.begin(), points.end(), [](const TrailPoint& a, const TrailPoint& b) {
+    return a.at.x() < b.at.x() || (a.at.x() == b.at.x() && a.at.y() < b.at.y());
+  });
+  std::vector<TrailPoint> result;
+  const auto side = [&](size_t from) {
+    for (const auto& point : points) {
+      while (result.size() >= from + 2) {
+        const QPointF a = result[result.size() - 2].at, b = result.back().at - a, c = point.at - a;
+        if (b.x() * c.y() - b.y() * c.x() > 0) break;
+        result.pop_back();
+      }
+      result.push_back(point);
+    }
+    result.pop_back();
+  };
+  side(0);
+  std::reverse(points.begin(), points.end());
+  side(result.size());
+  return result;
 }
 
 void clear(QSGNode* node) {
@@ -93,10 +124,11 @@ struct TerminalView::Scene : QSGTransformNode {
   };
 
   Scene() {
-    for (QSGNode* layer : std::initializer_list<QSGNode*>{behind, backs, below, texts, above, cursor}) appendChildNode(layer);
+    for (QSGNode* layer : std::initializer_list<QSGNode*>{behind, backs, trail, below, texts, above, cursor}) appendChildNode(layer);
   }
   QSGNode* behind = new QSGTransformNode;
   QuadLayer* backs = new QuadLayer;
+  QSGNode* trail = new QSGTransformNode;
   QSGNode* below = new QSGTransformNode;
   QuadLayer* texts = new QuadLayer;
   QSGNode* above = new QSGTransformNode;
@@ -121,6 +153,10 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   ghostty_render_state_image_iterator_new(nullptr, &images_);
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
+  connect(&blink_, &QTimer::timeout, this, [this] {
+    blinkedOff_ = !blinkedOff_;
+    update();
+  });
 }
 
 TerminalView::~TerminalView() {
@@ -146,6 +182,7 @@ void TerminalView::setSession(Session* session) {
   if (session_) disconnect(session_, nullptr, this, nullptr);
   leaveSelection();
   session_ = session;
+  tail_.reset();
   if (session) {
     connect(session, &Session::updated, this, &TerminalView::refresh);
     connect(session, &Session::replaced, this, [this] {
@@ -187,6 +224,7 @@ void TerminalView::measure() {
   font_.setStyleStrategy(QFont::NoSubpixelAntialias);
   const QFontMetricsF metrics(font_);
   cell_ = {std::max(1, pixels(metrics.horizontalAdvance('M'))), std::max(1, int(std::ceil((metrics.ascent() + metrics.descent()) * ratio_)))};
+  tail_.reset();
   cellWidth_ = cell_.width() / ratio_;
   cellHeight_ = cell_.height() / ratio_;
 
@@ -204,7 +242,13 @@ void TerminalView::redraw() {
   update();
 }
 
+void TerminalView::showCursor() {
+  if (std::exchange(blinkedOff_, false)) update();
+  if (blink_.isActive()) blink_.start();
+}
+
 void TerminalView::refresh() {
+  showCursor();
   if (first_ >= 0) {
     redraw_ = true;
     emit selectionChanged();
@@ -439,6 +483,7 @@ bool TerminalView::event(QEvent* event) {
 void TerminalView::keyPressEvent(QKeyEvent* event) {
   event->accept();
   if (!settings_) return;
+  showCursor();
   // Without a mode, a jump is left by typing or with Escape.
   if (!commandMode_ && first_ >= 0 && event->key() == Qt::Key_Escape) return void(run("terminal-mode"));
   const auto match = settings_->keymap().press(*event, commandMode_ ? Keymap::CommandMode : Keymap::TerminalMode);
@@ -737,12 +782,24 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
   scene->backs->show(window(), scene->sheet, backs, size);
   scene->texts->show(window(), scene->sheet, texts, size);
   drawImages(scene);
+  drawTrail(scene, theme, cursor);
   drawCursor(scene, theme, cursor);
+
+  const auto when = settings_->cursorBlink();
+  const bool blinks = cursor.visible && hasActiveFocus() && !commandMode_ && !session_->ended() && (when == "on" || (when != "off" && cursor.blinking));
+  if (blinks != blink_.isActive()) {
+    QMetaObject::invokeMethod(this, [this, blinks] {
+      const int time = QGuiApplication::styleHints()->cursorFlashTime();
+      if (blinks) blink_.start((time > 0 ? time : kBlinkTime) / 2);
+      else blink_.stop();
+      showCursor();
+    }, Qt::QueuedConnection);
+  }
   return scene;
 }
 
 bool TerminalView::cursorShown(const GhosttyRenderStateCursor& cursor) const {
-  return cursor.visible && cursor.viewport_has_value && !session_->ended();
+  return cursor.visible && cursor.viewport_has_value && !session_->ended() && !blinkedOff_;
 }
 
 bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
@@ -867,6 +924,69 @@ void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColo
     }
   }
   scene->cursorRow = cursorRow;
+}
+
+void TerminalView::drawTrail(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
+  const auto length = settings_->cursorTrail();
+  if ((length != "short" && length != "long") || window()->rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
+    tail_.reset();
+    return clear(scene->trail);
+  }
+  // Where the cursor was last seen is where the trail starts, even if the
+  // program hides it on the way.
+  if (!cursorShown(cursor)) return clear(scene->trail);
+
+  const int width = cell_.width(), height = cell_.height(), line = std::max(pixels(2), width / 8);
+  const QPointF at(pixels(kPadding + kBar) + cursor.viewport_x * width, pixels(kPadding) + cursor.viewport_y * height);
+  const QRectF shape = cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR         ? QRectF(at, QSizeF(line, height))
+                       : cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE ? QRectF(at + QPointF(0, height - line), QSizeF(width, line))
+                                                                               : QRectF(at, QSizeF(width, height));
+  const auto settle = [&] {
+    tail_ = shape.center();
+    trailing_ = false;
+    clear(scene->trail);
+  };
+  if (!tail_ || !hasActiveFocus() || commandMode_) return settle();
+  const QPointF jump = shape.center() - *tail_;
+  const bool typing = std::abs(jump.x()) < 2.5 * width && std::abs(jump.y()) < 0.5 * height;
+  if (!trailing_ && typing) return settle();
+
+  const auto now = std::chrono::steady_clock::now();
+  const double passed = trailing_ ? std::min(std::chrono::duration<double>(now - tailMoved_).count(), 0.05) : 0;
+  tailMoved_ = now;
+  *tail_ += jump * (1 - std::exp(-passed / (length == "short" ? 0.05 : 0.12)));
+  const QPointF left = shape.center() - *tail_;
+  trailing_ = std::hypot(left.x(), left.y()) > width / 2.0;
+  if (!trailing_) return settle();
+
+  // From the cursor to a smaller copy of it where the tail is, fading out.
+  std::vector<TrailPoint> points;
+  const QRectF end(*tail_ - QPointF(shape.width(), shape.height()) / 4, shape.size() / 2);
+  for (const auto& corner : {shape.topLeft(), shape.topRight(), shape.bottomRight(), shape.bottomLeft()}) points.push_back({corner, 170});
+  for (const auto& corner : {end.topLeft(), end.topRight(), end.bottomRight(), end.bottomLeft()}) points.push_back({corner, 0});
+  const auto outline = hull(std::move(points));
+
+  auto* node = static_cast<QSGGeometryNode*>(scene->trail->firstChild());
+  if (!node) {
+    node = new QSGGeometryNode;
+    auto* geometry = new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), 0);
+    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
+    node->setGeometry(geometry);
+    node->setMaterial(new QSGVertexColorMaterial);
+    node->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
+    scene->trail->appendChildNode(node);
+  }
+  const auto value = theme.cursor_has_value ? theme.cursor : theme.foreground;
+  node->geometry()->allocate(3 * (int(outline.size()) - 2));
+  auto* vertex = node->geometry()->vertexDataAsColoredPoint2D();
+  for (size_t i = 2; i < outline.size(); ++i) {
+    for (const auto& point : {outline[0], outline[i - 1], outline[i]}) {
+      const auto part = [&](int colour) { return uint8_t(colour * point.alpha / 255); };
+      vertex++->set(float(point.at.x()), float(point.at.y()), part(value.r), part(value.g), part(value.b), point.alpha);
+    }
+  }
+  node->markDirty(QSGNode::DirtyGeometry);
+  QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
 }
 
 void TerminalView::drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {

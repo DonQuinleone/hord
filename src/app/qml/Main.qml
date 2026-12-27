@@ -15,7 +15,9 @@ Window {
     height: 800
     // Shown by window.cpp, in the place it was left.
     visible: false
-    color: settings.colours.ground
+    // Every part paints its own background. Two clear ones on top of each other
+    // would not be as clear.
+    color: "transparent"
     title: workspace.current?.title || workspace.current?.name || "Hord"
 
     onClosing: Qt.quit()
@@ -107,6 +109,21 @@ Window {
         searchBox.ask(label, value);
     }
 
+    Surround {
+        id: surround
+        window: window
+        settings: window.settings
+        glass: true
+    }
+    Rectangle {
+        width: parent.width
+        height: surround.titleBar
+        color: window.settings.glass.panel
+    }
+    Rectangle {
+        anchors.fill: terminal
+        color: window.settings.glass.ground
+    }
     Hold {
         id: hold
         settings: window.settings
@@ -117,6 +134,7 @@ Window {
         id: menus
         // Loaded without blocking, for the reason given in window.cpp.
         asynchronous: true
+        y: surround.titleBar
         width: parent.width
         Component.onCompleted: {
             if (Qt.platform.os !== "osx")

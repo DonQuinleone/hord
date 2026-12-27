@@ -21,6 +21,8 @@ Window {
     color: settings.colours.ground
     transientParent: null
 
+    Surround { window: window; settings: window.settings }
+
     Connections {
         target: window.preferences
         function onChanged() { ++window.revision; }

@@ -367,6 +367,24 @@ const Theme& Settings::colourTheme() const {
   return theme && theme->terminal.dark == dark() ? *theme : Theme::all()[dark() ? 0 : 1];
 }
 
+QVariantMap Settings::glass() const {
+  QVariantMap result;
+  for (const auto* name : {"ground", "panel"}) {
+    auto colour = colours()[name].value<QColor>();
+    colour.setAlphaF(1 - transparency() / 100.0f);
+    result[name] = colour;
+  }
+  return result;
+}
+
+GhosttyCursorStyle Settings::cursorStyle() const {
+  const auto shape = cursor();
+  return shape == "bar"         ? GHOSTTY_CURSOR_STYLE_BAR
+         : shape == "underline" ? GHOSTTY_CURSOR_STYLE_UNDERLINE
+         : shape == "outline"   ? GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW
+                                : GHOSTTY_CURSOR_STYLE_BLOCK;
+}
+
 void Settings::chooseTheme(const QString& name) {
   const auto* chosen = Theme::find(name);
   if (!chosen) return;

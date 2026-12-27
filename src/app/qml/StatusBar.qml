@@ -11,7 +11,7 @@ Rectangle {
     signal chosen(string id)
 
     height: unit * 2.1
-    color: settings.colours.panel
+    color: settings.glass.panel
     Accessible.role: Accessible.StatusBar
     Accessible.name: [project.text, name.text, detail.text, bar.message].filter(Boolean).join(", ")
 

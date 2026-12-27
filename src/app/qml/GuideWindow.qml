@@ -13,6 +13,8 @@ Window {
     color: settings.colours.ground
     transientParent: null
 
+    Surround { window: window; settings: window.settings }
+
     function open() {
         show();
         raise();

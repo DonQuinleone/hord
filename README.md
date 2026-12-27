@@ -6,7 +6,7 @@ A keyboard-first terminal for macOS and Linux that remembers where you ran each 
 
 - Jump between commands and copy their output from the keyboard, with standard, Vim, Emacs or tmux shortcuts.
 - Group terminals into coloured projects.
-- Choose from about 70 themes.
+- Choose from more than 1,300 themes, and set the cursor, transparency and blur.
 - Open hosts from the lists you choose: SSH config, known hosts, Ansible, Terraform, Tailscale, NetBird, Coder or a command of your own.
 - Run Claude Code, Codex and other AI tools as terminals, and see which one is waiting for you.
 - Come back to your projects, with each terminal's earlier output if you want it, or leave terminals running when the window closes.

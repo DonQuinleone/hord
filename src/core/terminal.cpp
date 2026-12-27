@@ -127,6 +127,10 @@ void Terminal::setColours(const Colours& colours) {
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data());
 }
 
+void Terminal::setCursorShape(GhosttyCursorStyle shape) {
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_DEFAULT_CURSOR_STYLE, &shape);
+}
+
 void Terminal::settle() {
   const auto send = [this](std::string_view bytes) { write({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}); };
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) send("\x18\x1b[?1049l");

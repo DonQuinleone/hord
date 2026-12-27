@@ -19,7 +19,7 @@ MenuBar {
     }
 
     background: Rectangle {
-        color: bar.settings.colours.panel
+        color: bar.settings.glass.panel
         Rectangle {
             anchors.bottom: parent.bottom
             width: parent.width
