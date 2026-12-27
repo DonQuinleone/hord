@@ -1,6 +1,8 @@
 #include "core/terminal.h"
 
 #include <algorithm>
+#include <array>
+#include <unordered_set>
 #include <stdexcept>
 
 namespace hord {
@@ -34,6 +36,90 @@ bool endsLikePrompt(std::string_view line) {
 }
 
 bool before(GhosttyPointCoordinate a, GhosttyPointCoordinate b) { return a.y != b.y ? a.y < b.y : a.x < b.x; }
+
+constexpr std::array<std::u32string_view, 3> kSchemes = {U"https://", U"http://", U"mailto:"};
+// The most rows an address can go on for.
+constexpr uint32_t kLinkRows = 32;
+// The widest margin of a program that breaks lines itself.
+constexpr size_t kMargin = 8;
+
+bool among(char32_t c, std::u32string_view list) { return list.find(c) != std::u32string_view::npos; }
+bool digit(char32_t c) { return c >= '0' && c <= '9'; }
+bool letterOrDigit(char32_t c) { return digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
+bool empty(char32_t c) { return c == 0 || c == ' '; }
+// What programs draw between panes.
+bool border(char32_t c) { return c == '|' || (c >= 0x2500 && c <= 0x257f); }
+
+size_t schemeAt(std::u32string_view text) {
+  for (const auto scheme : kSchemes) {
+    if (text.size() > scheme.size() && std::equal(scheme.begin(), scheme.end(), text.begin(), [](char32_t a, char32_t b) { return a == (b >= 'A' && b <= 'Z' ? b + 32 : b); })) return scheme.size();
+  }
+  return 0;
+}
+
+// How many cells from the start can be part of an address.
+size_t addressRun(std::u32string_view text) {
+  size_t length = 0;
+  for (; length < text.size(); ++length) {
+    const char32_t c = text[length];
+    // A wide character's second cell is empty.
+    if (c == 0 && length > 0 && text[length - 1] >= 0x80) continue;
+    if (c <= ' ' || c == 0x7f || among(c, U"<>\"`{}|\\^")) break;
+    // Spaces, quotation marks, arrows and the lines of boxes.
+    if (c >= 0x80 && (c <= 0xa0 || (c >= 0x2000 && c <= 0x2bff) || (c >= 0x3000 && c <= 0x303f))) break;
+  }
+  return length;
+}
+
+// The length without what only ends the sentence.
+size_t withoutPunctuation(std::u32string_view address) {
+  size_t length = address.size();
+  for (; length > 0; --length) {
+    const char32_t last = address[length - 1];
+    const auto count = [&](char32_t c) { return std::count(address.begin(), address.begin() + std::ptrdiff_t(length), c); };
+    if (last == ')' ? count('(') >= count(')') : last == ']' ? count('[') >= count(']') : !among(last, U".,;:!?'")) break;
+  }
+  return length;
+}
+
+// Whether a word at the start of a row reads like the rest of an address, and
+// not like the next sentence or item.
+bool readsOn(std::u32string_view address, std::u32string_view word) {
+  if (among(address.back(), U"/=&?%#_-")) return true;
+  if (std::all_of(word.begin(), word.end() - 1, digit) && among(word.back(), U".):")) return false;
+  for (size_t i = 0; i < word.size(); ++i) {
+    if (digit(word[i]) || among(word[i], U"/=&%#?_")) return true;
+    if (among(word[i], U".-") && i > 0 && i + 1 < word.size() && letterOrDigit(word[i - 1]) && letterOrDigit(word[i + 1])) return true;
+  }
+  return false;
+}
+
+// The characters of a text, if each of them surely takes up one cell.
+std::optional<std::u32string> narrow(std::string_view text) {
+  std::u32string result;
+  for (size_t i = 0; i < text.size();) {
+    const auto byte = [&](size_t at) { return at < text.size() ? static_cast<unsigned char>(text[at]) : 0u; };
+    const char32_t lead = byte(i);
+    char32_t c = lead;
+    if (lead < 0x80) i += 1;
+    else if (lead < 0xe0) c = (lead & 0x1f) << 6 | (byte(i + 1) & 0x3f), i += 2;
+    else if (lead < 0xf0) c = (lead & 0xf) << 12 | (byte(i + 1) & 0x3f) << 6 | (byte(i + 2) & 0x3f), i += 3;
+    else return {};
+    // Letters without accents of their own, punctuation, and lines and blocks.
+    const bool sure = (c >= ' ' && c < 0x7f) || (c > 0xa0 && c < 0x300 && c != 0xad) || (c >= 0x2010 && c <= 0x2027) || (c >= 0x2500 && c <= 0x259f);
+    if (!sure) return {};
+    result += c;
+  }
+  return result;
+}
+
+void append(std::string& out, char32_t c) {
+  if (c == 0) return;
+  if (c < 0x80) out += char(c);
+  else if (c < 0x800) out += {char(0xc0 | c >> 6), char(0x80 | (c & 0x3f))};
+  else if (c < 0x10000) out += {char(0xe0 | c >> 12), char(0x80 | (c >> 6 & 0x3f)), char(0x80 | (c & 0x3f))};
+  else out += {char(0xf0 | c >> 18), char(0x80 | (c >> 12 & 0x3f)), char(0x80 | (c >> 6 & 0x3f)), char(0x80 | (c & 0x3f))};
+}
 
 // The most prompts to compare, and the most lines one can have above the line
 // that is typed on.
@@ -399,6 +485,187 @@ std::string Terminal::text(const GhosttySelection& selection) const {
     ghostty_free(nullptr, bytes, length);
   }
   ghostty_formatter_free(formatter);
+  return result;
+}
+
+std::u32string Terminal::characters(uint32_t row, std::vector<Link>* marked) const {
+  std::u32string result(size_t(lastColumn()) + 1, U' ');
+  // Reading cell by cell is slow, and most text has a character for each.
+  if (!rowFlag(row, GHOSTTY_ROW_DATA_HYPERLINK)) {
+    if (const auto text = narrow(this->text({0, row}, {lastColumn(), row})); text && text->size() <= result.size()) {
+      std::copy(text->begin(), text->end(), result.begin());
+      return result;
+    }
+  }
+  const auto scrolled = get<size_t>(GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS);
+  std::string address;
+  for (uint16_t x = 0; x < result.size(); ++x) {
+    // Finding a place in the history takes longer than one on the screen.
+    GhosttyPoint point{};
+    point.tag = row < scrolled ? GHOSTTY_POINT_TAG_SCREEN : GHOSTTY_POINT_TAG_ACTIVE;
+    point.value.coordinate = {x, row < scrolled ? row : uint32_t(row - scrolled)};
+    GhosttyGridRef ref{};
+    GhosttyCell cell{};
+    if (ghostty_terminal_grid_ref(terminal_, point, &ref) != GHOSTTY_SUCCESS) return result;
+    ghostty_grid_ref_cell(&ref, &cell);
+    uint32_t character = 0;
+    ghostty_cell_get(cell, GHOSTTY_CELL_DATA_CODEPOINT, &character);
+    result[x] = character;
+    bool linked = false;
+    ghostty_cell_get(cell, GHOSTTY_CELL_DATA_HAS_HYPERLINK, &linked);
+    if (!linked) continue;
+    // In use, but not part of an address in the text.
+    result[x] = 1;
+    if (!marked) continue;
+    size_t length = 0;
+    ghostty_grid_ref_hyperlink_uri(&ref, nullptr, 0, &length);
+    address.resize(length);
+    ghostty_grid_ref_hyperlink_uri(&ref, reinterpret_cast<uint8_t*>(address.data()), length, &length);
+    if (!marked->empty() && marked->back().address == address) {
+      auto& last = marked->back().parts.back();
+      if (last.row == row && last.last + 1 == x) {
+        last.last = x;
+        continue;
+      }
+      if (last.row + 1 == row) {
+        marked->back().parts.push_back({row, x, x});
+        continue;
+      }
+    }
+    marked->push_back({address, {{row, x, x}}, true});
+  }
+  return result;
+}
+
+std::vector<Link> Terminal::linksIn(uint32_t first, uint32_t last) const {
+  std::vector<Link> result;
+  std::u32string line;
+  for (uint32_t row = first; row <= last; ++row) line += characters(row, &result);
+  std::erase_if(result, [](const Link& link) {
+    const auto& address = link.address;
+    return !schemeAt(std::u32string(address.begin(), address.end())) || std::any_of(address.begin(), address.end(), [](unsigned char c) { return c < ' ' || c == 0x7f; });
+  });
+  for (auto& link : result) {
+    std::string shown;
+    for (const auto& part : link.parts) shown += text({part.first, part.row}, {part.last, part.row});
+    link.named = shown != link.address;
+  }
+
+  const size_t columns = size_t(lastColumn()) + 1;
+  const uint32_t rows = static_cast<uint32_t>(get<size_t>(GHOSTTY_TERMINAL_DATA_TOTAL_ROWS));
+  for (size_t i = 0; i < line.size(); ++i) {
+    if ((i > 0 && letterOrDigit(line[i - 1])) || !schemeAt(std::u32string_view(line).substr(i))) continue;
+    std::u32string address;
+    std::vector<GhosttyPointCoordinate> places;
+    const auto add = [&](std::u32string_view text, uint16_t x, uint32_t row) {
+      for (size_t at = 0; at < text.size(); ++at) places.push_back({uint16_t((x + at) % columns), uint32_t(row + (x + at) / columns)});
+      address += text;
+    };
+    const auto rest = std::u32string_view(line).substr(i);
+    add(rest.substr(0, addressRun(rest)), uint16_t(i % columns), uint32_t(first + i / columns));
+    const size_t next = i + address.size();
+
+    // A program that breaks lines itself leaves the rest of the address at the
+    // start of the next row, within its own margins or borders.
+    auto above = line.substr((places.back().y - first) * columns, columns);
+    while (places.back().y >= last && places.back().y + 1 < rows && places.size() < kLinkRows * columns) {
+      const size_t end = places.back().x;
+      size_t left = std::min<size_t>(places.front().x, end), right = end + 1;
+      while (left > 0 && !border(above[left - 1])) --left;
+      while (right < columns && empty(above[right])) ++right;
+      if ((right < columns && !border(above[right])) || right - end - 1 > kMargin) break;
+      const uint32_t row = places.back().y + 1;
+      if (firstRow(row) != row) break;
+      const auto below = characters(row, nullptr);
+      size_t from = left;
+      while (from < right && empty(below[from])) ++from;
+      if (from > places.front().x) break;
+      const auto inside = std::u32string_view(below).substr(from, right - from);
+      const auto word = inside.substr(0, addressRun(inside));
+      if (word.empty() || schemeAt(word) || std::none_of(word.begin(), word.end(), letterOrDigit)) break;
+      const bool full = from + word.size() - 1 == end;
+      const bool alone = std::all_of(inside.begin() + std::ptrdiff_t(word.size()), inside.end(), empty);
+      // A pane beside another is always broken like this, at its very edge.
+      const bool pane = left > 0 || right < columns;
+      if (!full && !readsOn(address, word) && !(right == end + 1 && (pane || alone))) break;
+      // Had the lines been broken further right, others would reach further.
+      const auto reachesFurther = [&](const std::u32string& cells) { return !std::all_of(cells.begin() + std::ptrdiff_t(end) + 1, cells.begin() + std::ptrdiff_t(right), empty); };
+      if (reachesFurther(below)) break;
+      add(word, uint16_t(from), row);
+      above = below;
+      if (!full) break;
+    }
+
+    const size_t length = withoutPunctuation(address);
+    if (schemeAt(std::u32string_view(address).substr(0, length))) {
+      Link link{{}, {}, false};
+      for (size_t at = 0; at < length; ++at) {
+        append(link.address, address[at]);
+        if (link.parts.empty() || link.parts.back().row != places[at].y) link.parts.push_back({places[at].y, places[at].x, places[at].x});
+        else link.parts.back().last = places[at].x;
+      }
+      result.push_back(std::move(link));
+    }
+    i = next - 1;
+  }
+  std::sort(result.begin(), result.end(), [](const Link& a, const Link& b) {
+    return before({a.parts.front().first, a.parts.front().row}, {b.parts.front().first, b.parts.front().row});
+  });
+  return result;
+}
+
+static bool covers(const Link& link, GhosttyPointCoordinate at) {
+  return std::any_of(link.parts.begin(), link.parts.end(), [&](const Link::Part& part) { return part.row == at.y && at.x >= part.first && at.x <= part.last; });
+}
+
+std::optional<Link> Terminal::linkAt(GhosttyPointCoordinate at) const {
+  for (auto& link : links(at.y, at.y + 1)) {
+    if (covers(link, at)) return std::move(link);
+  }
+  return {};
+}
+
+std::vector<Link> Terminal::links(uint32_t from, uint32_t to) const {
+  // Reading cell by cell is slow, so first rule out what has no links.
+  const auto worth = [this](uint32_t first, uint32_t last) {
+    for (uint32_t row = first; row <= last; ++row) {
+      if (rowFlag(row, GHOSTTY_ROW_DATA_HYPERLINK)) return true;
+    }
+    const auto text = this->text({0, first}, {lastColumn(), last});
+    return text.find("://") != std::string::npos || text.find("ailto:") != std::string::npos || text.find("AILTO:") != std::string::npos;
+  };
+  std::vector<Link> result;
+  if (from >= to) return result;
+  // One that starts above can go on into these rows.
+  const uint32_t start = from - std::min(from, kLinkRows);
+  if (!worth(start, to - 1)) return result;
+  for (uint32_t row = start; row < to;) {
+    uint32_t last = row;
+    while (last - row < 2 * kLinkRows && rowFlag(last, GHOSTTY_ROW_DATA_WRAP)) ++last;
+    if (worth(row, last)) {
+      for (auto& link : linksIn(row, last)) {
+        const GhosttyPointCoordinate at{link.parts.front().first, link.parts.front().row};
+        if (link.parts.front().row < to && !std::any_of(result.begin(), result.end(), [&](const Link& other) { return covers(other, at); })) result.push_back(std::move(link));
+      }
+    }
+    row = last + 1;
+  }
+  std::erase_if(result, [&](const Link& link) { return link.parts.back().row < from; });
+  return result;
+}
+
+std::vector<std::string> Terminal::addresses(size_t most) const {
+  constexpr uint32_t kAtOnce = 256;
+  std::vector<std::string> result;
+  std::unordered_set<std::string> seen;
+  for (uint32_t to = used(); to > 0 && result.size() < most;) {
+    const uint32_t from = firstRow(to - std::min(to, kAtOnce));
+    auto found = links(from, to);
+    for (auto link = found.rbegin(); link != found.rend() && result.size() < most; ++link) {
+      if (seen.insert(link->address).second) result.push_back(std::move(link->address));
+    }
+    to = from;
+  }
   return result;
 }
 

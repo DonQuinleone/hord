@@ -55,6 +55,7 @@ Window {
         case "search": return searchBox.search("", []);
         case "confirm-paste": return searchBox.search("paste", []);
         case "commands": return searchBox.search("commands", terminal.commands());
+        case "links": return searchBox.search("links", terminal.links());
         case "theme":
         case "keymap":
         case "font":
@@ -225,6 +226,25 @@ Window {
         onSessionChanged: status.message = ""
         Accessible.role: Accessible.Terminal
         Accessible.name: window.workspace.current?.name ?? ""
+    }
+    Rectangle {
+        objectName: "address"
+        visible: terminal.linkAddress
+        // Out of the way of the link.
+        anchors { left: terminal.left; top: terminal.linkIsLow ? terminal.top : undefined; bottom: terminal.linkIsLow ? undefined : terminal.bottom }
+        width: Math.min(Math.ceil(address.implicitWidth + window.unit * 1.2) + 1, terminal.width)
+        height: address.height + window.unit * 0.6
+        color: window.settings.colours.raised
+        border { width: 1; color: window.settings.colours.line }
+        Text {
+            id: address
+            anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; margins: window.unit * 0.6 }
+            text: terminal.linkAddress
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            color: window.settings.colours.text
+            font.pixelSize: window.unit
+        }
     }
     EmptyProject {
         visible: !window.workspace.current && !searchBox.visible

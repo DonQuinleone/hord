@@ -36,6 +36,7 @@ FocusScope {
     readonly property var titles: ({
         "": QT_TR_NOOP("Search"),
         "commands": QT_TR_NOOP("Commands"),
+        "links": QT_TR_NOOP("Links"),
         "hosts": QT_TR_NOOP("Connect to host"),
         "marked-hosts": QT_TR_NOOP("Mark commands on"),
         "font": QT_TR_NOOP("Font"),

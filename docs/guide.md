@@ -69,6 +69,18 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 
 ![The search box, showing open terminals, hosts from Ansible and SSH config, and new terminals](images/search-dark.png)
 
+## Links
+
+Web and mail addresses are underlined and bold, and so are links that programs mark, whatever their text says. Hold Cmd, or Ctrl+Shift on Linux, and click one to open it.
+
+- An address that goes over several lines is one link, whichever line you click. That includes one that a program broke itself, for example in a tmux pane or with an indent.
+- When a link's text isn't its address, holding the keys over it shows where it goes.
+- Cmd+L, or Ctrl+Shift+L on Linux, lists the links in the terminal, newest first. In command mode, press `o`.
+
+Only web and mail addresses open. Links to files don't, so nothing a program prints can make a click start something on your computer.
+
+![Links in the terminal, one of them over three lines of a tmux pane](images/links-dark.png)
+
 ## Projects and terminals
 
 | Action | macOS | Linux |
@@ -306,5 +318,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 
 - Each terminal keeps up to 128 MB of history. Once a command's first line has gone, its output can no longer be copied as a whole.
 - A command typed before the previous one has finished may not be remembered.
+- Hord works out from the layout when a program broke an address over several lines, and can get it wrong.
+- tmux passes on marked links only if its `terminal-features` option includes `hyperlinks`.
 - Programs can copy to your clipboard while their terminal is in front of you, but they can never read it.
 - An emoji made of several, such as a family, counts as one character, as in Ghostty. zsh and the bash that comes with macOS count it as more, so a command line with one in it can look wrong while you type.

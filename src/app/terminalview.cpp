@@ -7,6 +7,7 @@
 
 #include <QAccessible>
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QHash>
@@ -15,6 +16,7 @@
 #include <QSGImageNode>
 #include <QSGVertexColorMaterial>
 #include <QStyleHints>
+#include <QUrl>
 #include <QWheelEvent>
 
 #include "app/glyphs.h"
@@ -28,6 +30,12 @@ constexpr int kLinesPerNotch = 3;
 constexpr int kBlinkTime = 1000;
 // How long a program can hold back what it draws, in milliseconds.
 constexpr int kLongestHold = 1000;
+constexpr int kMaxLinks = 500;
+#ifdef Q_OS_MACOS
+constexpr Qt::KeyboardModifiers kLinkKeys = Qt::ControlModifier;
+#else
+constexpr Qt::KeyboardModifiers kLinkKeys = Qt::ControlModifier | Qt::ShiftModifier;
+#endif
 // Marks where an image goes. Its colours and accents say which part of which.
 constexpr std::string_view kImagePlaceholder = "\xf4\x8e\xbb\xae";
 
@@ -157,8 +165,12 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   setAcceptedMouseButtons(Qt::AllButtons);
   setActiveFocusOnTab(true);
   setCursor(Qt::IBeamCursor);
+  setAcceptHoverEvents(true);
   ghostty_mouse_encoder_new(nullptr, &mouseEncoder_);
   ghostty_mouse_event_new(nullptr, &mouseEvent_);
+  // One report for each cell the pointer moves to.
+  const bool once = true;
+  ghostty_mouse_encoder_set(mouseEncoder_, GHOSTTY_MOUSE_ENCODER_OPT_TRACK_LAST_CELL, &once);
   ghostty_render_state_row_iterator_new(nullptr, &rows_);
   ghostty_render_state_row_cells_new(nullptr, &cells_);
   ghostty_render_state_image_iterator_new(nullptr, &images_);
@@ -199,6 +211,7 @@ void TerminalView::setSession(Session* session) {
   kept_ = false;
   copies_.clear();
   tail_.reset();
+  aim({});
   if (session) {
     connect(session, &Session::updated, this, &TerminalView::refresh);
     connect(session, &Session::held, this, &TerminalView::hold);
@@ -384,7 +397,7 @@ void TerminalView::capture() {
   inOrder_ = inOrder;
   copies_.resize(passes.size());
   for (size_t i = 0; i < passes.size(); ++i) {
-    auto& [pass, state] = copies_[i];
+    auto& [pass, state, links] = copies_[i];
     pass = std::move(passes[i]);
     if (!state) {
       GhosttyRenderState made = nullptr;
@@ -393,8 +406,46 @@ void TerminalView::capture() {
     }
     if (!inOrder) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW, size_t(pass.from));
     ghostty_render_state_update(state.get(), handle());
+    findLinks(copies_[i]);
   }
   if (!inOrder) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
+}
+
+void TerminalView::findLinks(Copy& copy) {
+  auto* state = copy.state.get();
+  GhosttyRenderStateDirty dirty{};
+  ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+  if (dirty == GHOSTTY_RENDER_STATE_DIRTY_FALSE) return;
+  uint16_t lines = 0;
+  ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
+  const auto before = std::exchange(copy.links, {});
+  copy.links.resize(lines);
+  size_t rows = 0;
+  ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_TOTAL_ROWS, &rows);
+  const auto from = uint32_t(copy.pass.from), to = std::min(from + lines, uint32_t(rows));
+  for (const auto& link : session_->terminal()->links(from, to)) {
+    for (const auto& part : link.parts) {
+      if (part.row >= from && part.row < to) copy.links[part.row - from].emplace_back(part.first, part.last);
+    }
+  }
+  // A change in one row can make or end a link in another.
+  ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
+  for (size_t y = 0; ghostty_render_state_row_iterator_next(rows_) && y < lines; ++y) {
+    if (y < before.size() && before[y] == copy.links[y]) continue;
+    const bool changed = true;
+    ghostty_render_state_row_set(rows_, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &changed);
+  }
+}
+
+void TerminalView::aim(Qt::KeyboardModifiers modifiers) {
+  std::optional<hord::Link> found;
+  if (pointer_ && handle() && (modifiers & kLinkKeys) == kLinkKeys) {
+    if (const auto at = contentAt(*pointer_)) found = session_->terminal()->linkAt(*at);
+  }
+  if (!found && !link_) return;
+  link_ = std::move(found);
+  setCursor(link_ ? Qt::PointingHandCursor : Qt::IBeamCursor);
+  emit linkChanged();
 }
 
 bool TerminalView::scrolledBack() const {
@@ -505,6 +556,13 @@ QVariantList TerminalView::commands() const {
   return result;
 }
 
+QVariantList TerminalView::links() const {
+  QVariantList result;
+  if (!handle()) return result;
+  for (const auto& address : session_->terminal()->addresses(kMaxLinks)) result.append(QString::fromStdString(address));
+  return result;
+}
+
 void TerminalView::copyText(const QString& text) {
   if (text.isEmpty()) return emit message(tr("Nothing to copy"));
   QGuiApplication::clipboard()->setText(text);
@@ -604,8 +662,14 @@ bool TerminalView::event(QEvent* event) {
   return QQuickItem::event(event);
 }
 
+// The keys held once this one is down, which an event does not count itself.
+static Qt::KeyboardModifier modifierOf(int key) {
+  return key == Qt::Key_Control ? Qt::ControlModifier : key == Qt::Key_Shift ? Qt::ShiftModifier : Qt::NoModifier;
+}
+
 void TerminalView::keyPressEvent(QKeyEvent* event) {
   event->accept();
+  aim(event->modifiers() | modifierOf(event->key()));
   if (!settings_) return;
   showCursor();
   // Without a mode, a jump is left by typing or with Escape.
@@ -633,6 +697,7 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
 
 void TerminalView::keyReleaseEvent(QKeyEvent* event) {
   event->accept();
+  aim(event->modifiers() & ~modifierOf(event->key()));
   if (commandMode_ || !handle() || event->isAutoRepeat()) return;
   const auto bytes = keys_.encode(handle(), *event, true, settings_->optionAsAlt());
   if (!bytes.isEmpty()) session_->report(bytes);
@@ -672,7 +737,10 @@ void TerminalView::focusChanged(GhosttyFocusEvent event) {
 }
 
 void TerminalView::focusInEvent(QFocusEvent*) { focusChanged(GHOSTTY_FOCUS_GAINED); }
-void TerminalView::focusOutEvent(QFocusEvent*) { focusChanged(GHOSTTY_FOCUS_LOST); }
+void TerminalView::focusOutEvent(QFocusEvent*) {
+  aim({});
+  focusChanged(GHOSTTY_FOCUS_LOST);
+}
 
 QPoint TerminalView::cellAt(QPointF position) const {
   return {std::clamp(int((position.x() - kPadding - kBar) / cellWidth_), 0, std::max(0, columns_ - 1)),
@@ -739,6 +807,9 @@ bool TerminalView::reportMouse(GhosttyMouseAction action, Qt::MouseButton button
 
 void TerminalView::mousePressEvent(QMouseEvent* event) {
   forceActiveFocus(Qt::MouseFocusReason);
+  pointer_ = event->position();
+  aim(event->modifiers());
+  if (link_ && event->button() == Qt::LeftButton) return void(pressed_ = link_->address);
   if (reportMouse(GHOSTTY_MOUSE_ACTION_PRESS, event->button(), event->position(), event->modifiers())) return;
   if (event->button() != Qt::LeftButton) return;
   clearTextSelection();
@@ -750,6 +821,8 @@ void TerminalView::mousePressEvent(QMouseEvent* event) {
 }
 
 void TerminalView::mouseMoveEvent(QMouseEvent* event) {
+  pointer_ = event->position();
+  if (!pressed_.empty()) return;
   if (!dragging_) {
     const auto buttons = event->buttons();
     const auto held = buttons & Qt::LeftButton ? Qt::LeftButton : buttons & Qt::RightButton ? Qt::RightButton : buttons & Qt::MiddleButton ? Qt::MiddleButton : Qt::NoButton;
@@ -783,11 +856,29 @@ void TerminalView::mouseMoveEvent(QMouseEvent* event) {
 }
 
 void TerminalView::mouseReleaseEvent(QMouseEvent* event) {
+  pointer_ = event->position();
+  aim(event->modifiers());
+  if (const auto pressed = std::exchange(pressed_, {}); !pressed.empty()) {
+    if (link_ && link_->address == pressed) QDesktopServices::openUrl(QUrl(QString::fromStdString(pressed)));
+    return;
+  }
   if (!dragging_) reportMouse(GHOSTTY_MOUSE_ACTION_RELEASE, event->button(), event->position(), event->modifiers());
   dragging_ = false;
 }
 
+void TerminalView::hoverMoveEvent(QHoverEvent* event) {
+  pointer_ = event->position();
+  aim(event->modifiers());
+  reportMouse(GHOSTTY_MOUSE_ACTION_MOTION, Qt::NoButton, event->position(), event->modifiers());
+}
+
+void TerminalView::hoverLeaveEvent(QHoverEvent*) {
+  pointer_.reset();
+  aim({});
+}
+
 void TerminalView::mouseDoubleClickEvent(QMouseEvent* event) {
+  if (link_) return;
   if (reportMouse(GHOSTTY_MOUSE_ACTION_PRESS, event->button(), event->position(), event->modifiers()) || !handle()) return;
   const auto at = contentAt(event->position());
   if (!at) return;
@@ -823,6 +914,7 @@ void TerminalView::wheelEvent(QWheelEvent* event) {
   } else {
     scrollBy(-rows);
   }
+  aim(event->modifiers());
 }
 
 void TerminalView::findImages(Scene* scene, const Copy& copy) {
@@ -1037,6 +1129,9 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
       backStart = until;
     };
 
+    const auto linked = [&, links = size_t(y) < copy.links.size() ? &copy.links[size_t(y)] : nullptr](int x) {
+      return links && std::any_of(links->begin(), links->end(), [x](const auto& link) { return x >= link.first && x <= link.second; });
+    };
     ghostty_render_state_row_get(rows_, GHOSTTY_RENDER_STATE_ROW_DATA_CELLS, &cells_);
     for (int x = 0; ghostty_render_state_row_cells_next(cells_) && x < columns; ++x) {
       uint8_t utf8[128];
@@ -1071,17 +1166,19 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
       }
 
       const int at = left + x * cell_.width();
-      if (const int kind = GHOSTTY_STYLE_UNDERLINE(style)) {
-        const auto& own = style.underline_color;
+      const bool link = linked(x);
+      const int own = GHOSTTY_STYLE_UNDERLINE(style);
+      if (const int kind = own || !link ? own : GHOSTTY_SGR_UNDERLINE_SINGLE) {
+        const auto& with = style.underline_color;
         scene->sheet.addUnderline(row.text, at, top, kind,
-                                  own.tag == GHOSTTY_STYLE_COLOR_RGB       ? colour(own.value.rgb)
-                                  : own.tag == GHOSTTY_STYLE_COLOR_PALETTE ? colour(theme.palette[own.value.palette])
+                                  with.tag == GHOSTTY_STYLE_COLOR_RGB       ? colour(with.value.rgb)
+                                  : with.tag == GHOSTTY_STYLE_COLOR_PALETTE ? colour(theme.palette[with.value.palette])
                                                                            : fore);
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) scene->sheet.addOverline(row.text, at, top, fore);
       const std::string_view character(reinterpret_cast<const char*>(utf8), std::min(buffer.len, sizeof utf8));
       if (!character.empty() && !character.starts_with(kImagePlaceholder) && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
-        const int look = ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) || x >= boldFrom ? GlyphSheet::Bold : 0) |
+        const int look = ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) || link || x >= boldFrom ? GlyphSheet::Bold : 0) |
                          (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? GlyphSheet::Italic : 0);
         scene->sheet.add(row.text, at, top, character, look, fore);
       }

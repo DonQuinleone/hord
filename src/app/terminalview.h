@@ -27,6 +27,9 @@ class TerminalView : public QQuickItem {
   Q_PROPERTY(int first READ first NOTIFY selectionChanged)
   Q_PROPERTY(int last READ last NOTIFY selectionChanged)
   Q_PROPERTY(bool scrolledBack READ scrolledBack NOTIFY scrolled)
+  // Where the link under the pointer goes, if its text says something else.
+  Q_PROPERTY(QString linkAddress READ linkAddress NOTIFY linkChanged)
+  Q_PROPERTY(bool linkIsLow READ linkIsLow NOTIFY linkChanged)
 
  public:
   explicit TerminalView(QQuickItem* parent = nullptr);
@@ -43,12 +46,16 @@ class TerminalView : public QQuickItem {
   int first() const { return first_; }
   int last() const { return last_; }
   bool scrolledBack() const;
+  QString linkAddress() const { return link_ && link_->named ? QString::fromStdString(link_->address) : QString(); }
+  bool linkIsLow() const { return pointer_ && pointer_->y() > height() / 2; }
 
   // Returns false for an action that is not about the terminal's contents.
   Q_INVOKABLE bool run(const QString& action);
   Q_INVOKABLE void showCommand(int index);
   // The text and number of output lines of every command, oldest first.
   Q_INVOKABLE QVariantList commands() const;
+  // The addresses of the newest links.
+  Q_INVOKABLE QVariantList links() const;
 
  signals:
   void sessionChanged();
@@ -56,6 +63,7 @@ class TerminalView : public QQuickItem {
   void accentChanged();
   void selectionChanged();
   void scrolled();
+  void linkChanged();
   void action(const QString& id);
   void message(const QString& text);
 
@@ -75,6 +83,9 @@ class TerminalView : public QQuickItem {
   void mouseReleaseEvent(QMouseEvent* event) override;
   void mouseDoubleClickEvent(QMouseEvent* event) override;
   void wheelEvent(QWheelEvent* event) override;
+  void hoverEnterEvent(QHoverEvent* event) override { hoverMoveEvent(event); }
+  void hoverMoveEvent(QHoverEvent* event) override;
+  void hoverLeaveEvent(QHoverEvent* event) override;
 
  private:
   struct Scene;
@@ -108,6 +119,8 @@ class TerminalView : public QQuickItem {
   struct Copy {
     Pass pass;
     std::unique_ptr<GhosttyRenderStateImpl, StateDeleter> state;
+    // The first and last column of each link, for each row.
+    std::vector<std::vector<std::pair<uint16_t, uint16_t>>> links;
   };
 
   GhosttyTerminal handle() const;
@@ -123,6 +136,9 @@ class TerminalView : public QQuickItem {
   std::vector<Pass> passes() const;
   // Copies what is to be drawn from the terminal.
   void capture();
+  void findLinks(Copy& copy);
+  // Finds the link to open with a click, which takes a key.
+  void aim(Qt::KeyboardModifiers modifiers);
   void moveViewport(GhosttyTerminalScrollViewportTag tag, size_t row = 0) const;
   void scrollTo(qint64 line);
   void scrollBy(qint64 lines) { scrollTo(layout(true).top + lines); }
@@ -169,6 +185,10 @@ class TerminalView : public QQuickItem {
   // Whether copies_ has a whole picture that was not drawn yet.
   bool kept_ = false;
   QTimer animation_, blink_;
+  std::optional<QPointF> pointer_;
+  std::optional<hord::Link> link_;
+  // The address where the button went down.
+  std::string pressed_;
   bool blinkedOff_ = false;
 
   QFont font_;

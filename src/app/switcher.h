@@ -34,7 +34,7 @@ class Switcher : public QAbstractListModel {
   int current() const { return current_; }
   void setCurrent(int row);
 
-  // Shows everything, or only the choices for one of these: "commands", "paste",
+  // Shows everything, or only the choices for one of these: "commands", "links", "paste",
   // "theme", "dark-theme", "light-theme", "keymap", "font", "hosts",
   // "keep-running", "move-terminal" or "project-colour".
   Q_INVOKABLE void open(const QString& choice = {}, const QVariantList& commands = {});
