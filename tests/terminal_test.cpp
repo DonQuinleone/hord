@@ -214,6 +214,136 @@ void restoresFromSnapshot() {
   EXPECT_EQ(restored.output(3), "uid=0");
 }
 
+constexpr std::string_view kTwoLines = "\x1b[35muser \x1b[34m~\r\n\x1b[0m$ ";
+
+// The same prompt from a shell that marks it.
+std::string marked(std::string_view prompt) { return "\x1b]133;A\x07" + std::string(prompt) + "\x1b]133;B\x07"; }
+
+void run(Terminal& terminal, std::string_view keys, std::string_view output, std::string_view prompt, int status = 0) {
+  type(terminal, keys);
+  terminal.noteInput("\r");
+  feed(terminal, "\r\n\x1b]133;C\x07");
+  feed(terminal, output);
+  feed(terminal, "\x1b]133;D;" + std::to_string(status) + "\x07");
+  feed(terminal, prompt);
+}
+
+void shellMarksAreExact() {
+  Terminal terminal(80, 24);
+  const auto prompt = marked(kTwoLines);
+  feed(terminal, "Last login: today\r\n" + prompt);
+  run(terminal, "ls", "a\r\nb\r\n", prompt);
+  run(terminal, "cd /etc", "", prompt);
+  // No new line at the end, and a last line that ends like the prompt.
+  run(terminal, "printf x", "one\r\ncost in $", prompt, 3);
+  const auto commands = terminal.commands();
+  EXPECT_EQ(commands.size(), 3u);
+  EXPECT_EQ(terminal.output(0), "a\nb");
+  EXPECT_EQ(terminal.output(0, true), "user ~\n$ ls\na\nb");
+  EXPECT_EQ(terminal.output(1), "");
+  EXPECT_EQ(terminal.output(1, true), "user ~\n$ cd /etc");
+  EXPECT_EQ(terminal.output(2), "one\ncost in $");
+  EXPECT_EQ(commands[0].row, 1u);
+  EXPECT_EQ(commands[0].endRow, commands[1].row);
+  EXPECT_EQ(commands[0].status.value_or(-1), 0);
+  EXPECT_EQ(commands[2].status.value_or(-1), 3);
+  EXPECT_EQ(terminal.busy(), false);
+
+  Terminal restored(terminal.snapshot(), terminal.savedMarks());
+  run(restored, "id", "uid=0\r\n", prompt);
+  EXPECT_EQ(restored.commands().size(), 4u);
+  EXPECT_EQ(restored.output(2, true), "user ~\n$ printf x\none\ncost in $");
+  EXPECT_EQ(restored.commands()[2].status.value_or(-1), 3);
+  EXPECT_EQ(restored.output(3), "uid=0");
+  for (const uint16_t columns : {6, 40}) {
+    restored.resize(columns, 24, 8, 16);
+    EXPECT_EQ(restored.output(2), "one\ncost in $");
+  }
+}
+
+void shellMarksCoverRunningCommands() {
+  Terminal terminal(80, 24);
+  feed(terminal, marked("$ "));
+  type(terminal, "make");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\n\x1b]133;C\x07" "50% ");
+  EXPECT_EQ(terminal.busy(), true);
+  EXPECT_EQ(terminal.output(0), "50%");
+  // The answer to a question is part of the output.
+  feed(terminal, "\r\nContinue? [y/N] ");
+  type(terminal, "y");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\ndone\r\n\x1b]133;D;0\x07" + marked("$ "));
+  EXPECT_EQ(terminal.commands().size(), 1u);
+  EXPECT_EQ(terminal.output(0), "50%\nContinue? [y/N] y\ndone");
+}
+
+void shellMarksLeaveOutRightPromptsAndContinuations() {
+  Terminal terminal(20, 24);
+  feed(terminal, marked("$ "));
+  feed(terminal, "\x1b" "7\x1b[16G\x1b]133;P;k=r\x07" "9:41\x1b" "8\x1b]133;B\x07");
+  feed(terminal, "for i in 1\r\n\x1b]133;A;k=s\x07> \x1b]133;B\x07" "do ls; done");
+  feed(terminal, "\r\n\x1b]133;C\x07" "x\r\n\x1b]133;D;0\x07" + marked("$ "));
+  EXPECT_EQ(terminal.commands()[0].text, "for i in 1\ndo ls; done");
+  EXPECT_EQ(terminal.output(0), "x");
+}
+
+void commandsInsideAnSshSessionAreFound() {
+  Terminal terminal(80, 24);
+  feed(terminal, marked("$ "));
+  type(terminal, "ssh web1");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\n\x1b]133;C\x07Welcome\r\nroot@web1:~# ");
+  type(terminal, "uptime");
+  EXPECT_EQ(terminal.busy(), true);
+  enter(terminal, "up 3 days\r\n", "root@web1:~# ");
+  EXPECT_EQ(terminal.busy(), false);
+  EXPECT_EQ(terminal.output(1), "up 3 days");
+  type(terminal, "exit");
+  terminal.noteInput("\r");
+  feed(terminal, "\r\nlogout\r\n\x1b]133;D;0\x07" + marked("$ "));
+  run(terminal, "ls", "file\r\n", marked("$ "));
+  EXPECT_EQ(terminal.commands().size(), 4u);
+  EXPECT_EQ(terminal.output(0), "Welcome");
+  EXPECT_EQ(terminal.output(2), "logout");
+  EXPECT_EQ(terminal.output(3), "file");
+}
+
+void clearedCommandsAreForgotten() {
+  Terminal terminal(80, 24);
+  feed(terminal, marked("$ "));
+  run(terminal, "ls", "a\r\nb\r\n", marked("$ "));
+  run(terminal, "clear", "\x1b[H\x1b[2J\x1b[3J", marked("$ "));
+  run(terminal, "id", "uid=0\r\n", marked("$ "));
+  EXPECT_EQ(terminal.commands().size(), 1u);
+  EXPECT_EQ(terminal.output(0, true), "$ id\nuid=0");
+}
+
+void findsPromptsOfTwoLines() {
+  Terminal terminal(80, 40);
+  feed(terminal, "Last login: today\r\n");
+  feed(terminal, kTwoLines);
+  type(terminal, "ls");
+  enter(terminal, "a\r\nb\r\n", kTwoLines);
+  EXPECT_EQ(terminal.output(0), "a\nb");
+  EXPECT_EQ(terminal.output(0, true), "user ~\n$ ls\na\nb");
+  type(terminal, "cd /etc");
+  enter(terminal, "", "\x1b[35muser \x1b[34metc\r\n\x1b[0m$ ");
+  EXPECT_EQ(terminal.output(0), "a\nb");
+  EXPECT_EQ(terminal.output(1), "");
+  EXPECT_EQ(terminal.output(1, true), "user ~\n$ cd /etc");
+}
+
+void keepsOutputThatOnlyLooksLikeAPrompt() {
+  Terminal terminal(80, 40);
+  feed(terminal, "$ ");
+  for (int i = 0; i < 4; ++i) {
+    type(terminal, "make");
+    enter(terminal, "Building\r\n" + std::to_string(i) + " files\r\n", "$ ");
+  }
+  EXPECT_EQ(terminal.output(3), "Building\n3 files");
+}
+
 int visibleImages(const Terminal& terminal) {
   GhosttyRenderState state = nullptr;
   GhosttyRenderStateImageIterator images = nullptr;
@@ -253,6 +383,13 @@ int main() {
   imagesSurviveRestoring();
   showsPngImages();
   copiesEachCommand();
+  shellMarksAreExact();
+  shellMarksCoverRunningCommands();
+  shellMarksLeaveOutRightPromptsAndContinuations();
+  commandsInsideAnSshSessionAreFound();
+  clearedCommandsAreForgotten();
+  findsPromptsOfTwoLines();
+  keepsOutputThatOnlyLooksLikeAPrompt();
   ignoresEmptyLines();
   survivesWrappingAndReflow();
   keepsMarksInScrollback();

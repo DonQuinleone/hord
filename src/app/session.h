@@ -6,6 +6,7 @@
 #include <QLocalSocket>
 #include <QTimer>
 #include <QObject>
+#include <QProcessEnvironment>
 #include <QtQml/qqmlregistration.h>
 
 #include "core/protocol.h"
@@ -33,6 +34,7 @@ class Session : public QObject {
   };
 
   static QString runDirectory();
+  static QString scriptDirectory();
 
   Session(Spec spec, Settings* settings, QObject* parent);
   ~Session() override;
@@ -67,7 +69,7 @@ class Session : public QObject {
 
  private:
   QString socketPath() const;
-  QStringList program() const;
+  QStringList program(QProcessEnvironment& environment) const;
   void begin();
   void attach();
   void launch();

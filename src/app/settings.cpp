@@ -298,6 +298,19 @@ void Settings::resetShortcut(const QString& action) {
   set("keys", keys);
 }
 
+QStringList Settings::markedHosts() const {
+  QStringList result;
+  for (const auto& host : value("markedHosts", QJsonArray()).toArray()) result.append(host.toString());
+  return result;
+}
+
+void Settings::setHostMarked(const QString& host, bool marked) {
+  auto hosts = markedHosts();
+  hosts.removeAll(host);
+  if (marked) hosts.append(host);
+  set("markedHosts", QJsonArray::fromStringList(hosts));
+}
+
 QJsonArray Settings::tools() const { return value("tools", QJsonArray()).toArray(); }
 
 bool Settings::dark() const {

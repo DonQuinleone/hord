@@ -22,6 +22,24 @@ bool blank(std::string_view text) {
   return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
 }
 
+// Tells a prompt from a question such as "Continue? [y/N]".
+bool endsLikePrompt(std::string_view line) {
+  const auto last = line.find_last_not_of(' ');
+  if (last == std::string_view::npos) return false;
+  line = line.substr(0, last + 1);
+  for (const std::string_view sign : {"$", "#", "%", ">", "❯", "➜", "»", "λ"}) {
+    if (line.ends_with(sign)) return true;
+  }
+  return false;
+}
+
+bool before(GhosttyPointCoordinate a, GhosttyPointCoordinate b) { return a.y != b.y ? a.y < b.y : a.x < b.x; }
+
+// The most prompts to compare, and the most lines one can have above the line
+// that is typed on.
+constexpr size_t kCompared = 8;
+constexpr uint32_t kMaxAbove = 4;
+
 }  // namespace
 
 Terminal::Terminal(uint16_t columns, uint16_t rows) {
@@ -37,14 +55,46 @@ Terminal::Terminal(std::span<const uint8_t> snapshot, std::span<const SavedMark>
   ghostty_snapshot_decoder_free(decoder);
   check(result, "snapshot is damaged");
   configure();
+  Entry entry;
+  const auto store = [&] {
+    if (entry.typed && (entry.output || entry.kind != Entry::Shell)) entries_.push_back(std::move(entry));
+    else if (entry.typed || entry.prompt) next_ = std::move(entry);
+    entry = {};
+  };
   for (const auto& mark : marks) {
-    if (auto ref = track(GHOSTTY_POINT_TAG_SCREEN, mark.column, mark.row)) marks_.push_back(std::move(ref));
+    auto ref = track(GHOSTTY_POINT_TAG_SCREEN, mark.column, mark.row);
+    switch (mark.kind) {
+      case SavedMark::Typed:
+      case SavedMark::Nested:
+        store();
+        entry.kind = mark.kind == SavedMark::Typed ? Entry::Keys : Entry::Nested;
+        entry.typed = std::move(ref);
+        break;
+      case SavedMark::Prompt:
+        store();
+        entry.kind = Entry::Shell;
+        entry.prompt = std::move(ref);
+        break;
+      case SavedMark::ShellTyped: entry.typed = std::move(ref); break;
+      case SavedMark::Output: entry.output = std::move(ref); break;
+      case SavedMark::End:
+      case SavedMark::FilledEnd:
+        entry.end = std::move(ref);
+        entry.filled = mark.kind == SavedMark::FilledEnd;
+        entry.status = mark.status;
+        break;
+    }
   }
+  store();
+  const auto last = std::find_if(entries_.rbegin(), entries_.rend(), [](const Entry& e) { return e.kind == Entry::Shell; });
+  marked_ = next_.typed || last != entries_.rend();
+  running_ = !next_.typed && last != entries_.rend() && !last->end;
 }
 
 Terminal::~Terminal() {
-  marks_.clear();
+  entries_.clear();
   typing_.reset();
+  next_ = {};
   ghostty_terminal_free(terminal_);
 }
 
@@ -52,6 +102,11 @@ void Terminal::configure() {
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_SCROLLBACK_MAX_BYTES, &kScrollbackBytes);
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_CONTINUATION_MAX_BYTES, &kContinuationBytes);
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_STORAGE_LIMIT, &kImageBytes);
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_USERDATA, this);
+  const GhosttyTerminalSemanticPromptFn report = [](GhosttyTerminal, void* self, const GhosttyTerminalSemanticPrompt* event) {
+    static_cast<Terminal*>(self)->shellReported(*event);
+  };
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, reinterpret_cast<const void*>(report));
 }
 
 void Terminal::write(std::span<const uint8_t> output) {
@@ -72,7 +127,76 @@ void Terminal::setColours(const Colours& colours) {
   ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_COLOR_PALETTE, palette.data());
 }
 
+void Terminal::shellReported(const GhosttyTerminalSemanticPrompt& event) {
+  if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return;
+  switch (event.kind) {
+    case GHOSTTY_SEMANTIC_PROMPT_PROMPT_START:
+      secondary_ = event.prompt_kind != GHOSTTY_SEMANTIC_PROMPT_PROMPT_PRIMARY;
+      if (secondary_) break;
+      // A shell on another host has started its own prompt, or this one did
+      // not say that the command had ended.
+      if (running_) endCommand({});
+      marked_ = true;
+      next_ = {};
+      next_.kind = Entry::Shell;
+      next_.prompt = trackCursor();
+      break;
+    case GHOSTTY_SEMANTIC_PROMPT_INPUT_START:
+      if (secondary_ || running_) break;
+      next_.kind = Entry::Shell;
+      next_.typed = trackCursor();
+      typing_.reset();
+      break;
+    case GHOSTTY_SEMANTIC_PROMPT_OUTPUT_START:
+      if (running_) break;
+      // Some shells leave out where typing starts, but the keys show it.
+      if (!next_.typed && !entries_.empty() && entries_.back().kind == Entry::Keys) {
+        next_.typed = std::move(entries_.back().typed);
+        entries_.pop_back();
+      }
+      if (!next_.typed) break;
+      next_.kind = Entry::Shell;
+      next_.output = trackCursor();
+      std::erase_if(entries_, [](const Entry& entry) { return !ghostty_tracked_grid_ref_has_value(entry.typed.get()); });
+      entries_.push_back(std::move(next_));
+      next_ = {};
+      typing_.reset();
+      running_ = marked_ = true;
+      break;
+    case GHOSTTY_SEMANTIC_PROMPT_COMMAND_END:
+      if (running_) endCommand(event.has_exit_code ? std::optional(event.exit_code) : std::nullopt);
+      // The status can follow in a second report.
+      else if (event.has_exit_code && !next_.prompt && !entries_.empty() && !entries_.back().status) entries_.back().status = event.exit_code;
+      break;
+    default: break;
+  }
+}
+
+void Terminal::endCommand(std::optional<int32_t> status) {
+  running_ = false;
+  typing_.reset();
+  // An empty cell can move when the window is resized, so mark the last
+  // character when the output ends part way through a line.
+  auto at = cursor();
+  const bool filled = at.x > 0;
+  if (filled && !get<bool>(GHOSTTY_TERMINAL_DATA_CURSOR_PENDING_WRAP)) --at.x;
+  const auto finish = [&](Entry& entry) {
+    if (entry.end) return;
+    entry.end = track(GHOSTTY_POINT_TAG_SCREEN, at.x, at.y);
+    entry.filled = filled;
+  };
+  if (!entries_.empty()) finish(entries_.back());
+  for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
+    if (entry->kind != Entry::Shell) continue;
+    finish(*entry);
+    entry->status = status;
+    break;
+  }
+}
+
 void Terminal::noteInput(std::string_view input) {
+  // At a prompt the shell has marked, it also reports what is typed.
+  if (!running_ && position(next_.typed)) return;
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) {
     typing_.reset();
     return;
@@ -101,9 +225,8 @@ void Terminal::noteInput(std::string_view input) {
       continue;
     }
     if (!typing_) {
-      const auto at = cursor();
-      typing_ = track(GHOSTTY_POINT_TAG_SCREEN, at.x, at.y);
-      typingColumn_ = at.x;
+      typing_ = trackCursor();
+      typingColumn_ = cursor().x;
     }
     input.remove_prefix(1);
   }
@@ -113,9 +236,9 @@ void Terminal::noteInput(std::string_view input) {
 // one that asks "y/n", and the shell has since shown a new prompt.
 bool Terminal::typedElsewhere() const {
   const auto at = position(typing_);
-  const auto marks = entered();
-  if (!at || marks.empty() || firstRow(cursor().y) <= at->y) return false;
-  const auto prompt = lineBefore(marks.back());
+  const auto last = newest();
+  if (!at || !last || firstRow(cursor().y) <= at->y) return false;
+  const auto prompt = lineBefore(*last);
   const auto before = lineBefore(*at);
   const auto current = lineBefore(cursor());
   if (prompt.empty() || blank(current) || current.back() != prompt.back()) return false;
@@ -129,8 +252,16 @@ void Terminal::submit() {
   if (!at || blank(text(*at, cursor()))) {
     typing_ = track(GHOSTTY_POINT_TAG_SCREEN, typingColumn_, firstRow(cursor().y));
   }
-  std::erase_if(marks_, [](const Tracked& mark) { return !ghostty_tracked_grid_ref_has_value(mark.get()); });
-  marks_.push_back(std::move(typing_));
+  std::erase_if(entries_, [](const Entry& entry) { return !ghostty_tracked_grid_ref_has_value(entry.typed.get()); });
+  Entry entry;
+  entry.kind = running_ ? Entry::Nested : Entry::Keys;
+  entry.typed = std::move(typing_);
+  entries_.push_back(std::move(entry));
+}
+
+Terminal::Tracked Terminal::trackCursor() const {
+  const auto at = cursor();
+  return track(GHOSTTY_POINT_TAG_SCREEN, at.x, at.y);
 }
 
 Terminal::Tracked Terminal::track(GhosttyPointTag tag, uint16_t x, uint32_t y) const {
@@ -144,6 +275,7 @@ Terminal::Tracked Terminal::track(GhosttyPointTag tag, uint16_t x, uint32_t y) c
 
 std::optional<GhosttyPointCoordinate> Terminal::position(const Tracked& mark) const {
   GhosttyPointCoordinate at{};
+  if (!mark) return {};
   if (ghostty_tracked_grid_ref_point(mark.get(), GHOSTTY_POINT_TAG_SCREEN, &at) != GHOSTTY_SUCCESS) return {};
   return at;
 }
@@ -218,57 +350,176 @@ std::string Terminal::lineBefore(GhosttyPointCoordinate at) const {
   return text({0, first}, {static_cast<uint16_t>(get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1), at.y - 1});
 }
 
-// Bookmarks whose typing was echoed. A password prompt echoes nothing, so it
-// never splits the output of the command that asked for it. This is decided
-// when read because a slow link may echo after Enter is pressed.
-bool Terminal::echoed(GhosttyPointCoordinate at) const {
-  return !blank(text(at, {static_cast<uint16_t>(get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1), lastRow(at.y)}));
+GhosttyCell Terminal::cell(GhosttyPointCoordinate at, GhosttyStyle* style) const {
+  GhosttyPoint point{};
+  point.tag = GHOSTTY_POINT_TAG_SCREEN;
+  point.value.coordinate = at;
+  GhosttyGridRef ref{};
+  GhosttyCell result{};
+  if (ghostty_terminal_grid_ref(terminal_, point, &ref) != GHOSTTY_SUCCESS) return result;
+  ghostty_grid_ref_cell(&ref, &result);
+  if (style) ghostty_grid_ref_style(&ref, style);
+  return result;
 }
 
-std::vector<GhosttyPointCoordinate> Terminal::entered() const {
-  std::vector<GhosttyPointCoordinate> result;
-  for (const auto& mark : marks_) {
-    const auto at = position(mark);
-    if (!at || (!result.empty() && at->y <= result.back().y)) continue;
-    if (echoed(*at)) result.push_back(*at);
+bool Terminal::isInput(GhosttyPointCoordinate at) const {
+  GhosttyCellSemanticContent content{};
+  ghostty_cell_get(cell(at), GHOSTTY_CELL_DATA_SEMANTIC_CONTENT, &content);
+  return content == GHOSTTY_CELL_SEMANTIC_INPUT;
+}
+
+bool Terminal::echoed(GhosttyPointCoordinate at) const { return !blank(text(at, {lastColumn(), lastRow(at.y)})); }
+
+// Whether typing started after something that ends like a prompt.
+bool Terminal::atPromptLike(GhosttyPointCoordinate typed) const { return endsLikePrompt(lineBefore(typed)); }
+
+// Whether an entry is still on screen and is a command. A password prompt
+// echoes nothing, so it never splits the output of the command that asked for
+// it. This is decided when read because a slow link may echo after Enter is
+// pressed.
+bool Terminal::shows(const Entry& entry, GhosttyPointCoordinate at) const {
+  return echoed(at) && (entry.kind != Entry::Nested || atPromptLike(at));
+}
+
+// How many lines the prompt has above the one that is typed on. Nothing marks
+// them, so they are the lines that start in the same way above every prompt.
+uint32_t Terminal::rowsAbove(const std::vector<Place>& places) const {
+  if (places.empty()) return 0;
+  const auto sign = lineBefore(places.back().typed);
+  if (blank(sign)) return 0;
+  std::vector<uint32_t> rows;
+  if (const auto now = lineBefore(cursor()); !blank(now) && now.back() == sign.back()) rows.push_back(firstRow(cursor().y));
+  for (auto place = places.rbegin(); place != places.rend() && rows.size() < kCompared; ++place) {
+    const auto prompt = lineBefore(place->typed);
+    if (place->entry->kind == Entry::Shell || prompt.empty() || prompt.back() != sign.back()) break;
+    const uint32_t row = firstRow(place->typed.y);
+    if (rows.empty() || rows.back() != row) rows.push_back(row);
+  }
+  if (rows.size() < 2) return 0;
+
+  struct Start {
+    std::string word;
+    GhosttyStyle style{};
+  };
+  uint32_t above = 0;
+  while (above < kMaxAbove) {
+    std::optional<Start> first;
+    bool sameWord = true, sameStyle = true;
+    for (auto& row : rows) {
+      if (row == 0) return above;
+      row = firstRow(row - 1);
+      const auto line = text({0, row}, {lastColumn(), row});
+      const auto from = line.find_first_not_of(' ');
+      if (from == std::string::npos) return above;
+      Start start{line.substr(from, line.find(' ', from) - from)};
+      cell({static_cast<uint16_t>(from), row}, &start.style);
+      if (!first) first = start;
+      const auto &a = start.style.fg_color, &b = first->style.fg_color;
+      sameWord = sameWord && start.word == first->word;
+      sameStyle = sameStyle && a.tag != GHOSTTY_STYLE_COLOR_NONE && a.tag == b.tag && a.value.rgb.r == b.value.rgb.r &&
+                  a.value.rgb.g == b.value.rgb.g && a.value.rgb.b == b.value.rgb.b && start.style.flags == first->style.flags;
+    }
+    // Two prompts are few, so they have to agree in both ways.
+    if (rows.size() < 3 ? !(sameWord && sameStyle) : !(sameWord || sameStyle)) return above;
+    ++above;
+  }
+  return above;
+}
+
+std::vector<Terminal::Place> Terminal::places() const {
+  std::vector<Place> result;
+  // The newest first: whatever they cover, for example after the screen was
+  // cleared, is gone.
+  for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
+    const auto at = position(entry->typed);
+    if (!at || (!result.empty() && at->y >= result.back().typed.y) || !shows(*entry, *at)) continue;
+    Place place{&*entry, *at, firstRow(at->y), lastRow(at->y), {}};
+    place.output = {0, place.lastRow + 1};
+    if (const auto prompt = position(entry->prompt); prompt && prompt->y < place.row) place.row = prompt->y;
+    if (const auto output = position(entry->output); output && before(*at, *output)) {
+      place.output = *output;
+      place.lastRow = output->x == 0 ? output->y - 1 : output->y;
+    }
+    result.push_back(place);
+  }
+  std::reverse(result.begin(), result.end());
+  if (const auto above = rowsAbove(result)) {
+    const auto sign = lineBefore(result.back().typed).back();
+    for (size_t i = 0; i < result.size(); ++i) {
+      auto& place = result[i];
+      const auto prompt = lineBefore(place.typed);
+      if (place.entry->kind == Entry::Shell || prompt.empty() || prompt.back() != sign) continue;
+      const uint32_t floor = i > 0 ? result[i - 1].lastRow + 1 : 0;
+      for (uint32_t row = 0; row < above && place.row > floor; ++row) place.row = std::max(floor, firstRow(place.row - 1));
+    }
   }
   return result;
 }
 
-std::vector<Command> Terminal::commands() const {
-  const uint16_t lastColumn = get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1;
+std::string Terminal::typedText(const Place& place) const {
+  if (place.entry->kind != Entry::Shell || !isInput(place.typed)) return text(place.typed, {lastColumn(), place.lastRow});
+  // Leave out what the shell put around it, such as a prompt on the right.
+  std::string result;
+  for (uint32_t row = place.typed.y; row <= place.lastRow; ++row) {
+    if (row > place.typed.y && !rowFlag(row, GHOSTTY_ROW_DATA_WRAP_CONTINUATION)) result += '\n';
+    for (uint32_t x = row == place.typed.y ? place.typed.x : 0; x <= lastColumn(); ++x) {
+      if (!isInput({static_cast<uint16_t>(x), row})) continue;
+      const uint32_t from = x;
+      while (x < lastColumn() && isInput({static_cast<uint16_t>(x + 1), row})) ++x;
+      result += text({static_cast<uint16_t>(from), row}, {static_cast<uint16_t>(x), row});
+    }
+  }
+  return result;
+}
+
+std::optional<GhosttyPointCoordinate> Terminal::newest() const {
+  for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
+    if (const auto at = position(entry->typed); at && shows(*entry, *at)) return at;
+  }
+  return {};
+}
+
+std::vector<Command> Terminal::commands(size_t first, size_t count) const {
+  const auto known = places();
   std::vector<Command> result;
-  for (const auto& at : entered()) {
-    const auto last = lastRow(at.y);
-    result.push_back({firstRow(at.y), at, last, text(at, {lastColumn, last})});
+  for (size_t i = first; i < known.size() && i - first < count; ++i) {
+    const auto& place = known[i];
+    const auto to = end(known, i);
+    result.push_back({place.row, place.typed, place.lastRow, to.x > 0 ? to.y + 1 : to.y, typedText(place), place.entry->status});
   }
   return result;
 }
 
-uint32_t Terminal::endRow(const std::vector<GhosttyPointCoordinate>& marks, size_t command) const {
-  if (command + 1 < marks.size()) return firstRow(marks[command + 1].y);
-  // Leave out the cursor's row when it is the next prompt, but keep it when
-  // the command is still running and part way through a line.
-  const auto at = marks[command];
-  const uint32_t row = firstRow(cursor().y);
-  if (row > at.y) {
-    const auto prompt = lineBefore(at);
-    const auto current = lineBefore(cursor());
-    if (blank(current) || (!prompt.empty() && prompt.back() == current.back())) return row;
+GhosttyPointCoordinate Terminal::end(const std::vector<Place>& places, size_t command) const {
+  const auto& place = places[command];
+  std::optional<GhosttyPointCoordinate> result;
+  if (command + 1 < places.size()) result = {0, places[command + 1].row};
+  if (auto marked = position(place.entry->end)) {
+    if (place.entry->filled) ++marked->x;
+    if (!result || before(*marked, *result)) result = marked;
   }
-  return cursor().y + 1;
-}
-
-uint32_t Terminal::endRow(size_t command) const {
-  const auto marks = entered();
-  return command < marks.size() ? endRow(marks, command) : 0;
+  if (result) return *result;
+  // Leave out the next prompt, but keep the cursor's row when the command is
+  // still running and part way through a line.
+  const uint32_t row = firstRow(cursor().y);
+  if (place.entry->kind != Entry::Shell && row > place.typed.y) {
+    const auto prompt = lineBefore(place.typed);
+    const auto current = lineBefore(cursor());
+    if (!prompt.empty() && !current.empty() && prompt.back() == current.back()) {
+      uint32_t first = row;
+      for (uint32_t above = rowsAbove(places); above > 0 && first > place.lastRow + 1; --above) first = firstRow(first - 1);
+      return {0, first};
+    }
+    if (blank(current)) return {0, row};
+  }
+  return {0, cursor().y + 1};
 }
 
 bool Terminal::busy() const {
-  std::optional<GhosttyPointCoordinate> last;
-  for (auto mark = marks_.rbegin(); !last && mark != marks_.rend(); ++mark) {
-    if (const auto at = position(*mark); at && echoed(*at)) last = at;
-  }
+  if (marked_ && !running_) return false;
+  // Inside an SSH session, the prompt there shows whether it is waiting.
+  if (running_ && entries_.back().kind == Entry::Shell) return true;
+  const auto last = newest();
   if (!last) return false;
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return true;
   const auto prompt = lineBefore(*last);
@@ -277,12 +528,16 @@ bool Terminal::busy() const {
 }
 
 std::string Terminal::output(size_t command, bool includeCommand) const {
-  const auto marks = entered();
-  if (command >= marks.size()) return {};
-  const uint32_t begin = includeCommand ? firstRow(marks[command].y) : lastRow(marks[command].y) + 1;
-  const uint32_t end = endRow(marks, command);
-  if (end <= begin) return {};
-  return text({0, begin}, {static_cast<uint16_t>(get<uint16_t>(GHOSTTY_TERMINAL_DATA_COLS) - 1), end - 1});
+  const auto known = places();
+  if (command >= known.size()) return {};
+  const auto from = includeCommand ? GhosttyPointCoordinate{0, known[command].row} : known[command].output;
+  auto to = end(known, command);
+  if (!before(from, to)) return {};
+  if (to.x > 0) --to.x;
+  else to = {lastColumn(), to.y - 1};
+  auto result = text(from, to);
+  result.erase(result.find_last_not_of('\n') + 1);
+  return result;
 }
 
 std::vector<uint8_t> Terminal::snapshot() const {
@@ -296,9 +551,21 @@ std::vector<uint8_t> Terminal::snapshot() const {
 
 std::vector<SavedMark> Terminal::savedMarks() const {
   std::vector<SavedMark> result;
-  for (const auto& mark : marks_) {
-    if (const auto at = position(mark)) result.push_back({at->y, at->x});
-  }
+  const auto save = [&](const Entry& entry) {
+    const auto add = [&](const Tracked& mark, SavedMark::Kind kind) {
+      if (const auto at = position(mark)) result.push_back({at->y, at->x, kind, {}});
+    };
+    if (entry.kind != Entry::Shell) return add(entry.typed, entry.kind == Entry::Keys ? SavedMark::Typed : SavedMark::Nested);
+    const auto start = position(entry.prompt) ? position(entry.prompt) : position(entry.typed);
+    if (!start) return;
+    result.push_back({start->y, start->x, SavedMark::Prompt, {}});
+    add(entry.typed, SavedMark::ShellTyped);
+    add(entry.output, SavedMark::Output);
+    add(entry.end, entry.filled ? SavedMark::FilledEnd : SavedMark::End);
+    if (position(entry.end)) result.back().status = entry.status;
+  };
+  for (const auto& entry : entries_) save(entry);
+  save(next_);
   return result;
 }
 
