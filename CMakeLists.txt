@@ -16,6 +16,7 @@ target_link_libraries(hord-core PUBLIC ghostty-vt::ghostty-vt-static PRIVATE PNG
 
 add_executable(hord-host src/host/main.cpp src/host/imagefiles.cpp)
 target_link_libraries(hord-host PRIVATE hord-core)
+target_compile_definitions(hord-host PRIVATE HORD_VERSION="${PROJECT_VERSION}")
 if(UNIX AND NOT APPLE)
   target_link_libraries(hord-host PRIVATE util)
 endif()

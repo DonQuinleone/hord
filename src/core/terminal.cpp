@@ -44,6 +44,9 @@ constexpr uint32_t kMaxAbove = 4;
 
 Terminal::Terminal(uint16_t columns, uint16_t rows) {
   check(ghostty_terminal_new(nullptr, &terminal_, columns, rows), "cannot create terminal");
+  // Characters made of several, such as flags and most families, stay whole.
+  const GhosttyTerminalModeConfig clusters{GHOSTTY_MODE_GRAPHEME_CLUSTER, true};
+  ghostty_terminal_set(terminal_, GHOSTTY_TERMINAL_OPT_MODE_DEFAULT, &clusters);
   configure();
 }
 
@@ -57,6 +60,7 @@ Terminal::Terminal(std::span<const uint8_t> snapshot, std::span<const SavedMark>
   configure();
   Entry entry;
   const auto store = [&] {
+    if (const auto at = position(entry.typed)) entry.before = lineBefore(*at);
     if (entry.typed && (entry.output || entry.kind != Entry::Shell)) entries_.push_back(std::move(entry));
     else if (entry.typed || entry.prompt) next_ = std::move(entry);
     entry = {};
@@ -198,7 +202,8 @@ void Terminal::shellReported(const GhosttyTerminalSemanticPrompt& event) {
       if (!next_.typed) break;
       next_.kind = Entry::Shell;
       next_.output = trackCursor();
-      std::erase_if(entries_, [](const Entry& entry) { return !ghostty_tracked_grid_ref_has_value(entry.typed.get()); });
+      if (const auto at = position(next_.typed)) next_.before = lineBefore(*at);
+      forgetErased();
       entries_.push_back(std::move(next_));
       next_ = {};
       typing_.reset();
@@ -279,7 +284,7 @@ bool Terminal::typedElsewhere() const {
   const auto at = position(typing_);
   const auto last = newest();
   if (!at || !last || firstRow(cursor().y) <= at->y) return false;
-  const auto prompt = lineBefore(*last);
+  const auto& prompt = last->before;
   const auto before = lineBefore(*at);
   const auto current = lineBefore(cursor());
   if (prompt.empty() || blank(current) || current.back() != prompt.back()) return false;
@@ -293,11 +298,24 @@ void Terminal::submit() {
   if (!at || blank(text(*at, cursor()))) {
     typing_ = track(GHOSTTY_POINT_TAG_SCREEN, typingColumn_, firstRow(cursor().y));
   }
-  std::erase_if(entries_, [](const Entry& entry) { return !ghostty_tracked_grid_ref_has_value(entry.typed.get()); });
+  forgetErased();
   Entry entry;
   entry.kind = running_ ? Entry::Nested : Entry::Keys;
   entry.typed = std::move(typing_);
+  if (const auto from = position(entry.typed)) entry.before = lineBefore(*from);
   entries_.push_back(std::move(entry));
+}
+
+void Terminal::forgetErased() {
+  const auto scrolled = get<size_t>(GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS);
+  bool sure = false;
+  for (auto entry = entries_.rbegin(); entry != entries_.rend() && !sure; ++entry) {
+    const auto at = position(entry->typed);
+    if (at && erased(*entry, *at)) entry->typed.reset();
+    // Nothing above the screen can be erased, and the rest was looked at before.
+    else sure = at && at->y < scrolled;
+  }
+  std::erase_if(entries_, [](const Entry& entry) { return !entry.typed || !ghostty_tracked_grid_ref_has_value(entry.typed.get()); });
 }
 
 Terminal::Tracked Terminal::trackCursor() const {
@@ -470,11 +488,18 @@ uint32_t Terminal::rowsAbove(const std::vector<Place>& places) const {
 std::vector<Terminal::Place> Terminal::places(uint32_t enough) const {
   std::vector<Place> result;
   const uint32_t bottom = cursor().y;
+  const auto scrolled = get<size_t>(GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS);
+  uint32_t limit = UINT32_MAX;
+  if (const auto prompt = position(next_.prompt); prompt && !running_) limit = prompt->y;
+  bool sure = false;
   // The newest first: whatever they cover, for example after the screen was
   // cleared, is gone.
   for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
     const auto at = position(entry->typed);
-    if (!at || (!result.empty() && at->y >= result.back().typed.y) || !shows(*entry, *at)) continue;
+    if (!at || at->y >= limit || (!sure && erased(*entry, *at))) continue;
+    sure = sure || at->y < scrolled;
+    if (!shows(*entry, *at)) continue;
+    limit = at->y;
     Place place{&*entry, *at, firstRow(at->y), lastRow(at->y), {}};
     place.output = {0, place.lastRow + 1};
     if (const auto prompt = position(entry->prompt); prompt && prompt->y < place.row) place.row = prompt->y;
@@ -515,11 +540,12 @@ std::string Terminal::typedText(const Place& place) const {
   return result;
 }
 
-std::optional<GhosttyPointCoordinate> Terminal::newest() const {
+const Terminal::Entry* Terminal::newest() const {
   for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
-    if (const auto at = position(entry->typed); at && shows(*entry, *at)) return at;
+    const auto at = position(entry->typed);
+    if (at && !erased(*entry, *at) ? shows(*entry, *at) : endsLikePrompt(entry->before)) return &*entry;
   }
-  return {};
+  return nullptr;
 }
 
 std::vector<Command> Terminal::commands(size_t first, size_t count) const {
@@ -609,9 +635,11 @@ bool Terminal::busy() const {
   const auto last = newest();
   if (!last) return false;
   if (get<GhosttyTerminalScreen>(GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN) != GHOSTTY_TERMINAL_SCREEN_PRIMARY) return true;
-  const auto prompt = lineBefore(*last);
+  const auto& prompt = last->before;
   const auto current = lineBefore(cursor());
-  return firstRow(cursor().y) <= last->y || blank(current) || prompt.empty() || prompt.back() != current.back();
+  const auto at = position(last->typed);
+  const bool onItsLine = at && !erased(*last, *at) && firstRow(cursor().y) == firstRow(at->y);
+  return onItsLine || blank(current) || prompt.empty() || prompt.back() != current.back();
 }
 
 std::string Terminal::output(size_t command, bool includeCommand) const {
@@ -651,7 +679,9 @@ std::vector<SavedMark> Terminal::savedMarks() const {
     add(entry.end, entry.filled ? SavedMark::FilledEnd : SavedMark::End);
     if (position(entry.end)) result.back().status = entry.status;
   };
-  for (const auto& entry : entries_) save(entry);
+  for (const auto& entry : entries_) {
+    if (const auto at = position(entry.typed); at && !erased(entry, *at)) save(entry);
+  }
   save(next_);
   return result;
 }

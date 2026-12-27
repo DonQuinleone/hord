@@ -345,6 +345,60 @@ void clearingLeavesNoCommandsBehind() {
   EXPECT_EQ(terminal.output(commands.size() - 1), expected);
 }
 
+// Development servers do this: they clear the screen and then write on it.
+void clearingWhileRunningLeavesNothingBehind() {
+  constexpr std::string_view prompt = "user@web:~$ ";
+  Terminal typed(60, 10);
+  feed(typed, prompt);
+  for (int i = 0; i < 3; ++i) {
+    type(typed, "true");
+    enter(typed, "", prompt);
+  }
+  type(typed, "serve");
+  enter(typed, "\x1b[2J\x1b[Hready on port 5173\r\n", "");
+  EXPECT_EQ(typed.busy(), true);
+  EXPECT_EQ(typed.commandCount(), size_t{0});
+  feed(typed, prompt);
+  EXPECT_EQ(typed.busy(), false);
+  EXPECT_EQ(typed.commandCount(), size_t{0});
+  type(typed, "ls");
+  enter(typed, "a\r\n", prompt);
+  EXPECT_EQ(typed.commandCount(), size_t{1});
+  EXPECT_EQ(typed.output(0, true), "user@web:~$ ls\na");
+
+  Terminal marked(60, 10);
+  feed(marked, "\x1b]133;A\a$ \x1b]133;B\a");
+  for (int i = 0; i < 3; ++i) run(marked, "true", "", "$ ");
+  run(marked, "serve", "\x1b[2J\x1b[Hready on port 5173\r\n", "$ ");
+  EXPECT_EQ(marked.commandCount(), size_t{0});
+  const Terminal restored(marked.snapshot(), marked.savedMarks());
+  EXPECT_EQ(restored.commandCount(), size_t{0});
+  run(marked, "ls", "a\r\n", "$ ");
+  EXPECT_EQ(marked.commandCount(), size_t{1});
+  EXPECT_EQ(marked.output(0, true), "$ ls\na");
+}
+
+// Lines that leave the top of a scroll region are gone.
+void scrollRegionsLeaveNothingBehind() {
+  Terminal terminal(60, 10);
+  feed(terminal, "title\r\n$ ");
+  type(terminal, "one");
+  enter(terminal, "1\r\n", "$ ");
+  type(terminal, "two");
+  enter(terminal, "2\r\n\x1b[2;8r\x1b[8;1Ha\r\nb\r\nc\r\nd\r\ne\r\nf\r\n\x1b[r\x1b[9;1H", "$ ");
+  EXPECT_EQ(terminal.busy(), false);
+  EXPECT_EQ(terminal.commandCount(), size_t{0});
+}
+
+void keepsCharactersWhole() {
+  Terminal terminal(20, 5);
+  // A person with a laptop, and a flag.
+  feed(terminal, "\U0001F469\u200D\U0001F4BB\U0001F1EC\U0001F1E7");
+  uint16_t column = 0;
+  ghostty_terminal_get(terminal.handle(), GHOSTTY_TERMINAL_DATA_CURSOR_X, &column);
+  EXPECT_EQ(column, uint16_t{4});
+}
+
 void findsPromptsOfTwoLines() {
   Terminal terminal(80, 40);
   feed(terminal, "Last login: today\r\n");
@@ -515,6 +569,9 @@ int main() {
   commandsInsideAnSshSessionAreFound();
   clearedCommandsAreForgotten();
   clearingLeavesNoCommandsBehind();
+  clearingWhileRunningLeavesNothingBehind();
+  scrollRegionsLeaveNothingBehind();
+  keepsCharactersWhole();
   findsPromptsOfTwoLines();
   keepsOutputThatOnlyLooksLikeAPrompt();
   ignoresEmptyLines();

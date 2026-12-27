@@ -227,6 +227,12 @@ Terminal in the settings has the cursor's shape, whether it blinks, and a trail 
 
 ![A long trail behind the cursor](images/trail-macos.png)
 
+## Images
+
+Programs can show images in the terminal through kitty's graphics protocol. `kitten icat` and `chafa` both do, animations play, and images work inside tmux once its `allow-passthrough` option is on.
+
+![An image in the terminal](images/graphics-dark.png)
+
 ## Settings
 
 Cmd+, opens the settings, and Escape closes them. Changes apply at once.
@@ -300,3 +306,5 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 
 - Each terminal keeps up to 128 MB of history. Once a command's first line has gone, its output can no longer be copied as a whole.
 - A command typed before the previous one has finished may not be remembered.
+- Programs can copy to your clipboard while their terminal is in front of you, but they can never read it.
+- An emoji made of several, such as a family, counts as one character, as in Ghostty. zsh and the bash that comes with macOS count it as more, so a command line with one in it can look wrong while you type.

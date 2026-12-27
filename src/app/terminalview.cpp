@@ -26,6 +26,10 @@ constexpr qreal kPadding = 8;
 constexpr qreal kBar = 8;
 constexpr int kLinesPerNotch = 3;
 constexpr int kBlinkTime = 1000;
+// How long a program can hold back what it draws, in milliseconds.
+constexpr int kLongestHold = 1000;
+// Marks where an image goes. Its colours and accents say which part of which.
+constexpr std::string_view kImagePlaceholder = "\xf4\x8e\xbb\xae";
 
 Colour colour(GhosttyColorRgb c) { return {c.r, c.g, c.b, 255}; }
 
@@ -155,10 +159,12 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   setCursor(Qt::IBeamCursor);
   ghostty_mouse_encoder_new(nullptr, &mouseEncoder_);
   ghostty_mouse_event_new(nullptr, &mouseEvent_);
-  ghostty_render_state_new(nullptr, &state_);
   ghostty_render_state_row_iterator_new(nullptr, &rows_);
   ghostty_render_state_row_cells_new(nullptr, &cells_);
   ghostty_render_state_image_iterator_new(nullptr, &images_);
+  hold_.setSingleShot(true);
+  hold_.setInterval(kLongestHold);
+  connect(&hold_, &QTimer::timeout, this, &QQuickItem::update);
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
   connect(&blink_, &QTimer::timeout, this, [this] {
@@ -171,7 +177,6 @@ TerminalView::~TerminalView() {
   ghostty_render_state_image_iterator_free(images_);
   ghostty_render_state_row_cells_free(cells_);
   ghostty_render_state_row_iterator_free(rows_);
-  ghostty_render_state_free(state_);
   ghostty_mouse_event_free(mouseEvent_);
   ghostty_mouse_encoder_free(mouseEncoder_);
 }
@@ -190,10 +195,16 @@ void TerminalView::setSession(Session* session) {
   if (session_) disconnect(session_, nullptr, this, nullptr);
   leaveSelection();
   session_ = session;
+  hold_.stop();
+  kept_ = false;
+  copies_.clear();
   tail_.reset();
   if (session) {
     connect(session, &Session::updated, this, &TerminalView::refresh);
+    connect(session, &Session::held, this, &TerminalView::hold);
     connect(session, &Session::replaced, this, [this] {
+      hold_.stop();
+      copies_.clear();
       leaveSelection();
       redraw();
     });
@@ -263,6 +274,14 @@ void TerminalView::refresh() {
   }
   emit scrolled();
   update();
+}
+
+void TerminalView::hold(bool held) {
+  if (!held) return hold_.stop();
+  // Some programs start the next picture as soon as one is done, so keep the
+  // first that was done since the window was last drawn.
+  if (!std::exchange(kept_, true)) capture();
+  hold_.start();
 }
 
 void TerminalView::geometryChange(const QRectF& now, const QRectF& before) {
@@ -354,6 +373,28 @@ std::vector<TerminalView::Pass> TerminalView::passes() const {
     left = std::move(next);
   }
   return result;
+}
+
+void TerminalView::capture() {
+  const bool inOrder = !newestFirst();
+  auto passes = this->passes();
+  // A copy takes in only what changed since the last one was made, so copies of
+  // different rows cannot follow on from each other.
+  if (!inOrder || !inOrder_) copies_.clear();
+  inOrder_ = inOrder;
+  copies_.resize(passes.size());
+  for (size_t i = 0; i < passes.size(); ++i) {
+    auto& [pass, state] = copies_[i];
+    pass = std::move(passes[i]);
+    if (!state) {
+      GhosttyRenderState made = nullptr;
+      ghostty_render_state_new(nullptr, &made);
+      state.reset(made);
+    }
+    if (!inOrder) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW, size_t(pass.from));
+    ghostty_render_state_update(state.get(), handle());
+  }
+  if (!inOrder) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
 }
 
 bool TerminalView::scrolledBack() const {
@@ -784,10 +825,10 @@ void TerminalView::wheelEvent(QWheelEvent* event) {
   }
 }
 
-void TerminalView::findImages(Scene* scene, const Pass& pass) {
+void TerminalView::findImages(Scene* scene, const Copy& copy) {
   GhosttyKittyGraphics graphics = nullptr;
   if (ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS || !graphics) return;
-  if (ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &images_) != GHOSTTY_SUCCESS) return;
+  if (ghostty_render_state_get(copy.state.get(), GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &images_) != GHOSTTY_SUCCESS) return;
 
   while (ghostty_render_state_image_iterator_next(images_)) {
     const auto get = [this]<typename T>(GhosttyRenderStateImageData key, T value) {
@@ -813,7 +854,7 @@ void TerminalView::findImages(Scene* scene, const Pass& pass) {
                         get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT, uint32_t{}));
     const QTransform into = QTransform::fromTranslate(-target.x(), -target.y()) * QTransform::fromScale(source.width() / target.width(), source.height() / target.height()) *
                             QTransform::fromTranslate(source.x(), source.y());
-    for (const auto& strip : pass.strips) {
+    for (const auto& strip : copy.pass.strips) {
       const QRectF part = target & QRectF(0, pixels(kPadding) + strip.y * cell_.height(), pixels(width()), strip.count * cell_.height());
       if (part.isEmpty()) continue;
       scene->placed.push_back({get(GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER, GhosttyImageLayer{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_Z, int32_t{}),
@@ -863,35 +904,34 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     }
   }
 
-  const bool moves = newestFirst();
-  const auto passes = this->passes();
+  if (!hold_.isActive() || copies_.empty()) capture();
+  kept_ = false;
   GhosttyRenderStateColors theme{};
   theme.size = sizeof theme;
   GhosttyRenderStateCursor cursor{};
   const auto draw = [&](bool all) {
-    if (moves) scene->rows.clear();
-    for (const auto& pass : passes) {
-      if (moves) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW, size_t(pass.from));
-      ghostty_render_state_update(state_, handle());
+    if (!inOrder_) scene->rows.clear();
+    for (const auto& copy : copies_) {
+      auto* state = copy.state.get();
       uint16_t lines = 0;
-      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
-      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLORS, &theme);
+      ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
+      ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_COLORS, &theme);
       GhosttyRenderStateDirty dirty{};
-      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+      ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
       GhosttyRenderStateCursor here{};
       here.size = sizeof here;
-      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &here);
-      const int line = here.viewport_has_value ? pass.lineOf(here.viewport_y) : -1;
+      ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR, &here);
+      const int line = here.viewport_has_value ? copy.pass.lineOf(here.viewport_y) : -1;
       here.viewport_has_value = line >= 0;
       if (line >= 0) here.viewport_y = uint16_t(line);
       if (line >= 0 || !cursor.viewport_has_value) cursor = here;
 
-      all = all || moves || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
+      all = all || !inOrder_ || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
       scene->rows.resize(lines);
-      drawRows(scene, pass, all, theme, here);
-      findImages(scene, pass);
+      drawRows(scene, copy, all, theme, here);
+      findImages(scene, copy);
       const GhosttyRenderStateDirty done = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-      ghostty_render_state_set(state_, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
+      ghostty_render_state_set(state, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
     }
   };
   const bool newFont = scene->sheet.use(font_, ratio_, cell_);
@@ -901,7 +941,6 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     scene->placed.clear();
     draw(true);
   }
-  if (moves) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
 
   // Characters are drawn pixel for pixel, so they have to start on one.
   const QPointF corner = mapToScene({}) * ratio_;
@@ -943,9 +982,9 @@ bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
   return cursorShown(cursor) && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
 }
 
-void TerminalView::drawRows(Scene* scene, const Pass& pass, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
+void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
   uint16_t columns = 0;
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
+  ghostty_render_state_get(copy.state.get(), GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
   const Colour ground = colour(theme.background), ink = colour(theme.foreground);
   const Colour marked = blend(ground, ink, 0.35);
   const Colour band = colour(QColor(settings_->colours()["block"].toString()));
@@ -956,9 +995,9 @@ void TerminalView::drawRows(Scene* scene, const Pass& pass, bool all, const Ghos
   if (first_ >= 0) chosen = session_->terminal()->commands(size_t(first_), size_t(last_ - first_) + 1);
 
   const int left = pixels(kPadding + kBar);
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
+  ghostty_render_state_get(copy.state.get(), GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
   for (int y = 0; ghostty_render_state_row_iterator_next(rows_); ++y) {
-    const int line = pass.lineOf(y);
+    const int line = copy.pass.lineOf(y);
     if (line < 0 || line >= int(scene->rows.size())) continue;
     bool rowDirty = false;
     ghostty_render_state_row_get(rows_, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &rowDirty);
@@ -967,7 +1006,7 @@ void TerminalView::drawRows(Scene* scene, const Pass& pass, bool all, const Ghos
     ghostty_render_state_row_set(rows_, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
 
     auto& row = scene->rows[size_t(line)];
-    const qint64 number = pass.from + y;
+    const qint64 number = copy.pass.from + y;
     row.back.clear();
     row.text.clear();
     const int top = pixels(kPadding) + line * cell_.height();
@@ -1040,10 +1079,11 @@ void TerminalView::drawRows(Scene* scene, const Pass& pass, bool all, const Ghos
                                                                            : fore);
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_OVERLINE) scene->sheet.addOverline(row.text, at, top, fore);
-      if (buffer.len && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
+      const std::string_view character(reinterpret_cast<const char*>(utf8), std::min(buffer.len, sizeof utf8));
+      if (!character.empty() && !character.starts_with(kImagePlaceholder) && !(style.flags & GHOSTTY_STYLE_FLAG_INVISIBLE)) {
         const int look = ((style.flags & GHOSTTY_STYLE_FLAG_BOLD) || x >= boldFrom ? GlyphSheet::Bold : 0) |
                          (style.flags & GHOSTTY_STYLE_FLAG_ITALIC ? GlyphSheet::Italic : 0);
-        scene->sheet.add(row.text, at, top, {reinterpret_cast<const char*>(utf8), std::min(buffer.len, sizeof utf8)}, look, fore);
+        scene->sheet.add(row.text, at, top, character, look, fore);
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) scene->sheet.addStrikethrough(row.text, at, top, fore);
     }

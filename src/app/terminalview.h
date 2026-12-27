@@ -1,6 +1,7 @@
 #pragma once
 
 #include <chrono>
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -100,17 +101,28 @@ class TerminalView : public QQuickItem {
 
     int lineOf(int y) const;
   };
+  struct StateDeleter {
+    void operator()(GhosttyRenderState state) const { ghostty_render_state_free(state); }
+  };
+  // The rows of one pass as they were when it was made.
+  struct Copy {
+    Pass pass;
+    std::unique_ptr<GhosttyRenderStateImpl, StateDeleter> state;
+  };
 
   GhosttyTerminal handle() const;
   bool mode(GhosttyMode mode) const;
   void measure();
   void refresh();
+  void hold(bool held);
   void redraw();
   // Full-screen programs always look the same.
   bool newestFirst() const;
   // Without all of it, the groups below the window can be taken together.
   Layout layout(bool all) const;
   std::vector<Pass> passes() const;
+  // Copies what is to be drawn from the terminal.
+  void capture();
   void moveViewport(GhosttyTerminalScrollViewportTag tag, size_t row = 0) const;
   void scrollTo(qint64 line);
   void scrollBy(qint64 lines) { scrollTo(layout(true).top + lines); }
@@ -127,11 +139,11 @@ class TerminalView : public QQuickItem {
   std::optional<GhosttyPointCoordinate> contentAt(QPointF position) const;
   bool reportMouse(GhosttyMouseAction action, Qt::MouseButton button, QPointF position, Qt::KeyboardModifiers modifiers);
   void focusChanged(GhosttyFocusEvent event);
-  void drawRows(Scene* scene, const Pass& pass, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
+  void drawRows(Scene* scene, const Copy& copy, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   void drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   // Draws what follows the cursor when it jumps.
   void drawTrail(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
-  void findImages(Scene* scene, const Pass& pass);
+  void findImages(Scene* scene, const Copy& copy);
   void drawImages(Scene* scene);
   // Keeps a cursor that blinks in sight while something happens.
   void showCursor();
@@ -145,10 +157,17 @@ class TerminalView : public QQuickItem {
   KeyEncoder keys_;
   GhosttyMouseEncoder mouseEncoder_ = nullptr;
   GhosttyMouseEvent mouseEvent_ = nullptr;
-  GhosttyRenderState state_ = nullptr;
+  std::vector<Copy> copies_;
+  // Whether they are in the order of the text.
+  bool inOrder_ = true;
   GhosttyRenderStateRowIterator rows_ = nullptr;
   GhosttyRenderStateRowCells cells_ = nullptr;
   GhosttyRenderStateImageIterator images_ = nullptr;
+  // Runs while a program holds back what it draws, and ends a hold that takes
+  // too long.
+  QTimer hold_;
+  // Whether copies_ has a whole picture that was not drawn yet.
+  bool kept_ = false;
   QTimer animation_, blink_;
   bool blinkedOff_ = false;
 

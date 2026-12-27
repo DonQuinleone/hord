@@ -114,6 +114,9 @@ class Terminal {
     // for example in an SSH session.
     enum Kind { Shell, Keys, Nested } kind = Keys;
     Tracked prompt, typed, output, end;
+    // The line up to where typing started. Once it reads otherwise, the command
+    // has been erased and something else is in its place.
+    std::string before;
     // The end's own cell is the last of the output, not the first after it.
     bool filled = false;
     std::optional<int32_t> status;
@@ -140,13 +143,15 @@ class Terminal {
   GhosttyPointCoordinate cursor() const;
   bool echoed(GhosttyPointCoordinate at) const;
   bool shows(const Entry& entry, GhosttyPointCoordinate at) const;
+  bool erased(const Entry& entry, GhosttyPointCoordinate at) const { return lineBefore(at) != entry.before; }
+  void forgetErased();
   bool atPromptLike(GhosttyPointCoordinate typed) const;
   uint32_t rowsAbove(const std::vector<Place>& places) const;
   std::vector<Place> places(uint32_t enough = UINT32_MAX) const;
   // One past the last row that is not blank or has the cursor.
   uint32_t used() const;
-  // The newest entry that is a command.
-  std::optional<GhosttyPointCoordinate> newest() const;
+  // The newest entry that is a command, even if it has been erased.
+  const Entry* newest() const;
   // Just past the output.
   GhosttyPointCoordinate end(const std::vector<Place>& places, size_t command) const;
   void configure();
