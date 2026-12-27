@@ -281,6 +281,9 @@ Window {
         Column {
             id: list
             readonly property var entry: item
+            readonly property var ways: (window.revision, window.preferences.ways(entry.id))
+            // The kind of row being added, when there are several.
+            property var way: null
             spacing: window.unit * 0.6
             Label { width: parent.width; text: list.entry.title; font.weight: Font.DemiBold; Accessible.role: Accessible.Heading; Accessible.name: text }
             Repeater {
@@ -290,12 +293,21 @@ Window {
                     required property var modelData
                     required property int index
                     width: parent.width
-                    height: window.unit * 2.4
+                    height: Math.max(window.unit * 2.4, detail.height + window.unit * 0.4)
                     Label { width: Math.min(implicitWidth, detail.x - window.unit); text: row.modelData.name }
-                    Label { id: detail; anchors { right: remove.visible ? remove.left : parent.right; rightMargin: remove.visible ? window.unit : 0 } text: row.modelData.detail; color: window.settings.colours.soft }
+                    Label {
+                        id: detail
+                        anchors { right: remove.visible ? remove.left : parent.right; rightMargin: remove.visible ? window.unit : 0 }
+                        width: Math.min(implicitWidth, row.width * 0.55)
+                        height: Math.max(window.unit * 2, implicitHeight)
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                        text: row.modelData.detail
+                        color: window.settings.colours.soft
+                    }
                     Press {
                         id: remove
-                        visible: list.entry.fields.length > 0
+                        visible: list.entry.removes
                         anchors.right: parent.right
                         text: qsTr("Remove")
                         Accessible.name: qsTr("Remove %1").arg(row.modelData.name)
@@ -303,9 +315,29 @@ Window {
                     }
                 }
             }
+            Flow {
+                width: parent.width
+                spacing: window.unit * 0.6
+                visible: list.ways.length
+                Repeater {
+                    model: list.ways
+                    delegate: Press {
+                        required property var modelData
+                        text: "+ " + modelData.title + (modelData.fields.length ? "…" : "")
+                        Accessible.name: qsTr("Add %1").arg(modelData.title)
+                        onClicked: {
+                            list.way = modelData;
+                            if (!modelData.fields.length)
+                                list.add();
+                            else
+                                fields.itemAt(0).forceActiveFocus();
+                        }
+                    }
+                }
+            }
             Repeater {
                 id: fields
-                model: list.entry.fields
+                model: list.way ? list.way.fields : list.entry.fields
                 delegate: Field {
                     required property string modelData
                     settings: window.settings
@@ -316,12 +348,25 @@ Window {
                 }
             }
             function add() {
-                const entries = list.entry.fields.map((_, i) => fields.itemAt(i));
-                problem.text = window.preferences.add(list.entry.id, entries.map(field => field.text));
-                if (!problem.text)
-                    entries.forEach(field => field.clear());
+                const entries = Array.from({ length: fields.count }, (_, i) => fields.itemAt(i));
+                const values = entries.map(field => field.text);
+                problem.text = window.preferences.add(list.entry.id, way ? [way.id, ...values] : values);
+                if (problem.text)
+                    return;
+                entries.forEach(field => field.clear());
+                way = null;
             }
-            Press { visible: fields.count > 0; text: qsTr("Add"); onClicked: list.add() }
+            Press {
+                id: adds
+                visible: list.entry.chooses || fields.count > 0
+                text: qsTr("Add")
+                onClicked: {
+                    if (!list.entry.chooses)
+                        return list.add();
+                    picker.opener = this;
+                    picker.search(list.entry.id, []);
+                }
+            }
             Label {
                 id: problem
                 visible: text

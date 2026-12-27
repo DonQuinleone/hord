@@ -34,7 +34,7 @@ Cmd+J lists every command with the length of its output. Type to filter, and pre
 
 bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. "Mark commands" under Terminal in the settings turns this off.
 
-For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make a host exact as well, add what you type after `ssh` to `"markedHosts"`. Hord then sends the script along with each connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
+For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make hosts exact as well, add them to "Mark commands on" under Hosts in the settings: a single host, an Ansible group, or everything from one source. Hord then sends the script along with each new connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
 
 ## Command mode
 
@@ -111,9 +111,26 @@ Claude Code, Codex, OpenCode, Gemini, Copilot and Aider appear in the File menu 
 
 ## Hosts
 
-Hosts come from `~/.ssh/config`, `~/.ssh/known_hosts` and any Ansible inventories you add under Hosts in the settings. Cmd+O lists them. For a server that is not listed, type it there as `user@host` or `user@host:port`. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell. Hosts whose names could be mistaken for shell syntax are left out.
+Cmd+O connects to a host. Type `user@host` or `user@host:port`, or choose one from the list. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell.
 
-"Refresh hosts", also under Hosts, reads them all again.
+The list starts out empty. Choose where to read hosts from under Hosts in the settings:
+
+| Source | What Hord reads |
+| --- | --- |
+| SSH config | `~/.ssh/config` and the files it includes |
+| Known hosts | `~/.ssh/known_hosts`, apart from hashed names |
+| Ansible inventory | A folder with its own `ansible.cfg`, or any inventory, through `ansible-inventory` |
+| Terraform or OpenTofu | The servers in a folder's state, wherever it is kept, or in a state file |
+| Tailscale | Every device that is not a phone |
+| NetBird | Every peer |
+| Coder | Your workspaces, without needing `coder config-ssh` |
+| Command | What a command prints: one `user@host:port` on each line, with a name after it if you like, or a dynamic Ansible inventory |
+
+Each source says how many hosts it gave, or what went wrong. When a host is in several, the first one wins. "Refresh Hosts" reads them all again.
+
+Terraform state can hold secrets. Hord reads it from the program's output, and keeps only the names and addresses. It knows the servers of the larger providers, and `ansible_host` resources from the Ansible provider for any other. Hosts whose names could be mistaken for shell syntax are left out.
+
+![Choosing where hosts come from](images/hosts-macos.png)
 
 ## Open and close Hord
 
@@ -175,12 +192,16 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "opens": "terminals",
   "window": "maximised",
   "markCommands": true,
-  "markedHosts": ["admin@web1.example.com"],
+  "hosts": [
+    { "from": "ssh-config" },
+    { "from": "ansible", "path": "~/ansible" },
+    { "from": "command", "name": "Racks", "command": "racks list --ssh" }
+  ],
+  "markedHosts": ["admin@web1.example.com", "Ansible · web"],
   "showProjects": true,
   "compactProjects": false,
   "projectWidth": 13.5,
   "optionAsAlt": "left",
-  "ansible": ["~/ansible"],
   "tools": [{ "name": "My agent", "command": "my-agent --chat", "icon": "tool" }],
   "keys": {
     "terminal": { "Mod+P": "search", "Mod+J": null },
@@ -194,7 +215,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `projectWidth` is the width of the project list, in multiples of its text size.
 - `keymap` is `standard`, `vim`, `emacs` or `tmux`.
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.
-- `ansible` lists project folders, which use their own `ansible.cfg`, or inventory files.
+- `hosts` lists sources: `ssh-config`, `known-hosts`, `ansible`, `terraform`, `tailscale`, `netbird`, `coder` or `command`.
+- `markedHosts` takes what follows `ssh`, or the name of a group or source as Hord shows it.
 - `keys` changes single shortcuts. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 
 ## Limits

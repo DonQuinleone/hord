@@ -194,32 +194,50 @@ QStringList Settings::fonts() {
   return result;
 }
 
-QStringList Settings::inventories() const {
-  QStringList result;
-  for (const auto& entry : value("ansible", QJsonArray()).toArray()) result.append(entry.toString());
+QList<HostSource> Settings::hostSources() const {
+  QList<HostSource> result;
+  if (!values_.contains("hosts")) {
+    // How version 0.1 kept its inventories.
+    for (const auto& path : value("ansible", QJsonArray()).toArray()) result.append({"ansible", path.toString(), {}, {}});
+  }
+  for (const auto& written : value("hosts", QJsonArray()).toArray()) {
+    const auto entry = written.toObject();
+    result.append({entry["from"].toString(), entry["path"].toString(), entry["name"].toString(), entry["command"].toString()});
+  }
   return result;
 }
 
-QStringList Settings::ansible() const {
-  auto result = inventories();
-  for (auto& path : result) path = expanded(path);
-  return result;
+void Settings::setHostSources(const QList<HostSource>& sources) {
+  QJsonArray list;
+  for (const auto& source : sources) {
+    QJsonObject entry{{"from", source.from}};
+    if (!source.path.isEmpty()) entry["path"] = source.path;
+    if (!source.name.isEmpty()) entry["name"] = source.name;
+    if (!source.command.isEmpty()) entry["command"] = source.command;
+    list.append(entry);
+  }
+  set("hosts", list);
 }
 
-QString Settings::addInventory(const QString& path) {
-  const auto text = path.trimmed();
-  if (text.isEmpty() || !QFileInfo::exists(expanded(text))) return tr("Not found: %1").arg(text);
-  auto list = value("ansible", QJsonArray()).toArray();
-  if (!list.contains(text)) list.append(text);
-  set("ansible", list);
+QString Settings::addHostSource(const HostSource& source) {
+  auto added = source;
+  added.path = source.path.trimmed();
+  added.command = source.command.trimmed();
+  added.name = source.name.trimmed().isEmpty() ? added.command : source.name.trimmed();
+  const bool needsPath = source.from == "ansible" || source.from == "terraform";
+  if (needsPath && (added.path.isEmpty() || !QFileInfo::exists(expanded(added.path)))) return tr("Not found: %1").arg(added.path);
+  if (source.from == "command" && added.command.isEmpty()) return tr("Command missing");
+  auto list = hostSources();
+  if (!list.contains(added)) list.append(added);
+  setHostSources(list);
   return {};
 }
 
-void Settings::removeInventory(int index) {
-  auto list = value("ansible", QJsonArray()).toArray();
+void Settings::removeHostSource(int index) {
+  auto list = hostSources();
   if (index < 0 || index >= list.size()) return;
   list.removeAt(index);
-  set("ansible", list);
+  setHostSources(list);
 }
 
 QString Settings::addTool(const QString& name, const QString& command) {
@@ -320,6 +338,11 @@ QStringList Settings::markedHosts() const {
   QStringList result;
   for (const auto& host : value("markedHosts", QJsonArray()).toArray()) result.append(host.toString());
   return result;
+}
+
+bool Settings::marks(const QString& host, const QStringList& groups) const {
+  const auto marked = markedHosts();
+  return marked.contains(host) || std::any_of(groups.begin(), groups.end(), [&](const QString& group) { return marked.contains(group); });
 }
 
 void Settings::setHostMarked(const QString& host, bool marked) {

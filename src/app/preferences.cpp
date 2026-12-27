@@ -10,7 +10,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
   connect(settings, &Settings::changed, this, &Preferences::changed);
   connect(settings, &Settings::keysChanged, this, &Preferences::changed);
   connect(workspace, &Workspace::toolsChanged, this, &Preferences::changed);
-  connect(workspace, &Workspace::inventoryStatusChanged, this, &Preferences::changed);
+  connect(workspace, &Workspace::hostsChanged, this, &Preferences::changed);
 
   const auto theme = [=](const QString& id, const QString& title, bool dark) {
     return Item{
@@ -166,20 +166,60 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        tr("Hosts"),
        "server.rack",
        {
-           {.id = "inventories",
-            .title = tr("Ansible inventories"),
+           {.id = "hosts",
+            .title = tr("Read hosts from"),
             .kind = List,
             .rows =
                 [=] {
                   QList<Row> result;
-                  const auto paths = settings->inventories();
-                  for (int i = 0; i < paths.size(); ++i) result.append({paths[i], workspace->inventoryStatus().value(i)});
+                  const auto sources = settings->hostSources();
+                  for (int i = 0; i < sources.size(); ++i) result.append({sources[i].label(), workspace->hostStatus().value(i)});
                   return result;
                 },
-            .fields = {{tr("Folder or inventory file"), true}},
-            .add = [=](const QStringList& values) { return settings->addInventory(values.value(0)); },
-            .remove = [=](int row) { settings->removeInventory(row); }},
+            .ways =
+                [=] {
+                  const auto sources = settings->hostSources();
+                  QList<Way> result;
+                  for (const auto& id : {"ssh-config", "known-hosts", "tailscale", "netbird", "coder"}) {
+                    if (const HostSource source{id, {}, {}, {}}; !sources.contains(source)) result.append({id, source.label()});
+                  }
+                  result.append({"ansible", tr("Ansible inventory"), {{tr("Folder or inventory file"), true}}});
+                  result.append({"terraform", tr("Terraform or OpenTofu"), {{tr("Folder or state file"), true}}});
+                  result.append({"command", tr("Command"), {{tr("Name")}, {tr("Command that lists hosts")}}});
+                  return result;
+                },
+            .add =
+                [=](const QStringList& values) {
+                  const auto from = values.value(0);
+                  const bool command = from == "command";
+                  return settings->addHostSource({from, command ? QString() : values.value(1), command ? values.value(1) : QString(), values.value(2)});
+                },
+            .remove = [=](int row) { settings->removeHostSource(row); }},
            {.id = "refresh-hosts", .title = tr("Refresh Hosts"), .kind = Button, .set = [=](const QVariant&) { workspace->refreshHosts(); }},
+           {.id = "marked-hosts",
+            .title = tr("Mark commands on"),
+            .kind = List,
+            .set = [=](const QVariant& host) { settings->setHostMarked(host.toString(), true); },
+            .options =
+                [=] {
+                  QList<Option> result;
+                  const auto marked = settings->markedHosts();
+                  for (const auto& [id, name, about] : workspace->markable()) {
+                    if (!marked.contains(id)) result.append({id, about.isEmpty() ? name : name + ", " + about});
+                  }
+                  return result;
+                },
+            .rows =
+                [=] {
+                  const auto known = workspace->markable();
+                  QList<Row> result;
+                  for (const auto& id : settings->markedHosts()) {
+                    const auto it = std::find_if(known.begin(), known.end(), [&](const auto& host) { return host[0] == id; });
+                    result.append(it == known.end() ? Row{id, {}} : Row{(*it)[1], (*it)[2]});
+                  }
+                  return result;
+                },
+            .remove = [=](int row) { settings->setHostMarked(settings->markedHosts().value(row), false); }},
        }},
       {"tools",
        tr("AI Tools"),
@@ -232,7 +272,7 @@ QVariantList Preferences::described() const {
     for (const auto& item : page.items) {
       QStringList fields;
       for (const auto& field : item.fields) fields.append(field.title);
-      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}});
+      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}});
     }
     result.append(QVariantMap{{"id", page.id}, {"title", page.title}, {"items", items}});
   }
@@ -269,6 +309,18 @@ QVariantList Preferences::rows(const QString& id) const {
   QVariantList result;
   if (const auto* item = find(id); item && item->rows) {
     for (const auto& row : item->rows()) result.append(QVariantMap{{"name", row.name}, {"detail", row.detail}});
+  }
+  return result;
+}
+
+QVariantList Preferences::ways(const QString& id) const {
+  QVariantList result;
+  if (const auto* item = find(id); item && item->ways) {
+    for (const auto& way : item->ways()) {
+      QStringList fields;
+      for (const auto& field : way.fields) fields.append(field.title);
+      result.append(QVariantMap{{"id", way.id}, {"title", way.title}, {"fields", fields}});
+    }
   }
   return result;
 }

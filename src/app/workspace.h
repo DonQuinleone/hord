@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -29,7 +30,6 @@ class Workspace : public QAbstractListModel {
   Q_PROPERTY(int projectCount READ projectCount NOTIFY currentChanged)
   Q_PROPERTY(QStringList toolNames READ toolNames NOTIFY toolsChanged)
   Q_PROPERTY(QStringList foundTools READ foundTools NOTIFY toolsChanged)
-  Q_PROPERTY(QStringList inventoryStatus READ inventoryStatus NOTIFY inventoryStatusChanged)
 
  public:
   enum Role { KindRole = Qt::UserRole, NameRole, ColourRole, IconRole, StateRole, CountRole, CurrentRole, NumberRole, CollapsedRole };
@@ -57,7 +57,10 @@ class Workspace : public QAbstractListModel {
   QList<Tool> tools() const;
   QStringList toolNames() const;
   QStringList foundTools() const;
-  QStringList inventoryStatus() const { return hosts_.status(); }
+  const QStringList& hostStatus() const { return hosts_.status(); }
+  // The groups and hosts that could be asked to mark commands, each as the
+  // settings name it, a name to show and what it is.
+  QList<std::array<QString, 3>> markable() const;
   Q_INVOKABLE void openToolAt(int index, int row = -1);
   Q_INVOKABLE void openPreferredTool();
 
@@ -113,7 +116,7 @@ class Workspace : public QAbstractListModel {
  signals:
   void currentChanged();
   void toolsChanged();
-  void inventoryStatusChanged();
+  void hostsChanged();
   void message(const QString& text);
 
  private:
@@ -143,7 +146,7 @@ class Workspace : public QAbstractListModel {
   Settings* settings_;
   HostList hosts_;
   QList<Tool> found_;
-  QStringList inventories_;
+  QList<HostSource> hostSources_;
   QJsonArray ownTools_;
   std::vector<Project> projects_;
   size_t project_ = 0;
