@@ -59,6 +59,8 @@ FocusScope {
         }
     }
 
+    readonly property real rowHeight: unit * 2.05
+
     visible: false
 
     MouseArea {
@@ -69,7 +71,11 @@ FocusScope {
         anchors.horizontalCenter: parent.horizontalCenter
         y: box.unit * 1.4
         width: Math.min(parent.width * 0.84, box.unit * 52)
-        height: Math.min(field.height + (box.prompt || !results.count ? 0 : results.contentHeight + results.anchors.bottomMargin) + 4, parent.height - 2 * y)
+        readonly property real room: parent.height - 2 * y
+        // The list only guesses how high it is while some of it is out of sight.
+        height: box.prompt || !results.count ? field.height + 4
+            : results.count * box.rowHeight > room ? room
+            : Math.min(field.height + results.contentHeight + results.anchors.bottomMargin + 4, room)
         color: box.settings.colours.raised
         border { width: 2; color: box.settings.colours.line }
         radius: box.unit * 0.5
@@ -174,7 +180,7 @@ FocusScope {
                 readonly property color ink: current ? box.settings.colours.ground : box.settings.colours.text
 
                 width: ListView.view.width
-                height: box.unit * 2.05
+                height: box.rowHeight
                 color: current ? box.settings.colours.text : "transparent"
                 Accessible.role: Accessible.ListItem
                 Accessible.name: meta ? name + ", " + meta : name

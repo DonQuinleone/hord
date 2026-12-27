@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+
 #include <QColor>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -34,6 +36,8 @@ class Settings : public QObject {
   Q_PROPERTY(QStringList credits READ credits CONSTANT)
   Q_PROPERTY(QVariantMap colours READ colours NOTIFY changed)
   Q_PROPERTY(QVariantList projectColours READ projectColours NOTIFY changed)
+  // The colours of the window's own backgrounds, as clear as it should be.
+  Q_PROPERTY(QVariantMap glass READ glass NOTIFY changed)
 
  public:
   explicit Settings(QObject* parent = nullptr);
@@ -63,6 +67,22 @@ class Settings : public QObject {
   void chooseTheme(const QString& name);
   // Shows a theme without choosing it. An empty name ends that.
   void previewTheme(const QString& name);
+  // How much of what is behind the window shows through, in per cent.
+  static constexpr int kClearest = 90;
+  int transparency() const { return std::clamp(int(value("transparency", 0.0).toDouble()), 0, kClearest); }
+  void setTransparency(int percent) { set("transparency", std::clamp(percent, 0, kClearest)); }
+  bool blur() const { return value("blur", true).toBool(); }
+  void setBlur(bool blur) { set("blur", blur); }
+  // "block", "bar", "underline" or "outline", until a program asks for another.
+  QString cursor() const { return value("cursor", "block").toString(); }
+  void setCursor(const QString& shape) { set("cursor", shape); }
+  GhosttyCursorStyle cursorStyle() const;
+  // "program" when a program asks for it, "on" or "off".
+  QString cursorBlink() const { return value("cursorBlink", "program").toString(); }
+  void setCursorBlink(const QString& when) { set("cursorBlink", when); }
+  // "off", "short" or "long".
+  QString cursorTrail() const { return value("cursorTrail", "off").toString(); }
+  void setCursorTrail(const QString& length) { set("cursorTrail", length); }
   QString keymapName() const;
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
@@ -126,6 +146,7 @@ class Settings : public QObject {
   const Theme& colourTheme() const;
   QVariantMap colours() const { return colourTheme().window; }
   QVariantList projectColours() const { return colourTheme().projects; }
+  QVariantMap glass() const;
   hord::Colours terminalColours() const { return colourTheme().terminal; }
 
   Keymap& keymap() { return keymap_; }

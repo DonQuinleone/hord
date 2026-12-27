@@ -1,5 +1,7 @@
 #pragma once
 
+#include <chrono>
+#include <optional>
 #include <vector>
 
 #include <QFont>
@@ -98,7 +100,11 @@ class TerminalView : public QQuickItem {
   void focusChanged(GhosttyFocusEvent event);
   void drawRows(Scene* scene, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   void drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
+  // Draws what follows the cursor when it jumps.
+  void drawTrail(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   void drawImages(Scene* scene);
+  // Keeps a cursor that blinks in sight while something happens.
+  void showCursor();
   bool cursorShown(const GhosttyRenderStateCursor& cursor) const;
   bool cursorSolid(const GhosttyRenderStateCursor& cursor) const;
   int pixels(qreal length) const { return qRound(length * ratio_); }
@@ -113,13 +119,18 @@ class TerminalView : public QQuickItem {
   GhosttyRenderStateRowIterator rows_ = nullptr;
   GhosttyRenderStateRowCells cells_ = nullptr;
   GhosttyRenderStateImageIterator images_ = nullptr;
-  QTimer animation_;
+  QTimer animation_, blink_;
+  bool blinkedOff_ = false;
 
   QFont font_;
   // The size of a character in device pixels, and in the units Qt uses.
   QSize cell_;
   qreal ratio_ = 1, cellWidth_ = 1, cellHeight_ = 1;
   int columns_ = 0, lines_ = 0;
+  // The end of the trail in device pixels, and when it last moved.
+  std::optional<QPointF> tail_;
+  std::chrono::steady_clock::time_point tailMoved_;
+  bool trailing_ = false;
   bool redraw_ = true;
 
   bool commandMode_ = false;

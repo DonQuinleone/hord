@@ -27,8 +27,8 @@ qt_add_library(hord-app STATIC)
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 20)
-  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm)
-  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
+  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm src/app/macsurround.mm)
+  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsettings.mm src/app/macsurround.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
   target_link_libraries(hord-app PRIVATE "-framework AppKit")
   set(menus src/app/qml/MacMenus.qml)
 else()
@@ -48,6 +48,7 @@ qt_add_qml_module(hord-app
     src/app/session.cpp src/app/session.h
     src/app/settings.cpp src/app/settings.h
     src/app/shell.cpp src/app/shell.h
+    src/app/surround.cpp src/app/surround.h
     src/app/switcher.cpp src/app/switcher.h
     src/app/terminalview.cpp src/app/terminalview.h
     src/app/theme.cpp src/app/theme.h

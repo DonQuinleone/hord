@@ -162,11 +162,27 @@ In a project with no terminals, press Return to open one.
 
 ## Themes
 
-Theme in the View menu lists Hord's own two themes and about 70 popular ones, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
+Theme in the View menu lists Hord's own two themes and more than 1,300 others, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
 
 ![The list of themes, with one shown in the window behind it](images/themes.png)
 
 Hord remembers one dark and one light theme. "Follow the system" switches between them with the rest of the computer. For the most contrast, try Modus Vivendi or Modus Operandi.
+
+A few themes have a background of middling brightness, where no text is easy to read. Hord makes its own lists and menus darker or lighter there, and leaves the terminal as the theme has it.
+
+Transparency, under Appearance in the settings, lets what is behind the window show through. Only the backgrounds turn clear, so text stays solid. On macOS, Hord also blurs what is behind, which makes text easier to read, and you can turn that off. On Linux, blur is up to your desktop.
+
+![A clear window that blurs what is behind it](images/clear-macos.png)
+
+## Cursor
+
+Terminal in the settings has the cursor's shape, whether it blinks, and a trail that shows where it jumped from.
+
+- The shape applies until a program asks for its own, as vim does.
+- A cursor that blinks stays on while you type.
+- The trail is for jumps. Typing leaves none.
+
+![A long trail behind the cursor](images/trail-macos.png)
 
 ## Settings
 
@@ -192,6 +208,11 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "theme": "system",
   "darkTheme": "Kanagawa Wave",
   "lightTheme": "Hord Light",
+  "transparency": 0,
+  "blur": true,
+  "cursor": "block",
+  "cursorBlink": "program",
+  "cursorTrail": "off",
   "keymap": "vim",
   "keepRunning": true,
   "opens": "terminals",
@@ -217,6 +238,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 
 - `fontSize` is any size from 6 to 200. The project list, search box and bottom bar scale with it. `normalFontSize` is the size Cmd+0 goes back to.
 - `theme` is `dark`, `light` or `system`. `darkTheme` and `lightTheme` name the theme for each.
+- `transparency` is a percentage from 0 to 90. `blur` is for macOS.
+- `cursor` is `block`, `bar`, `underline` or `outline`. `cursorBlink` is `program`, `on` or `off`. `cursorTrail` is `off`, `short` or `long`.
 - `projectWidth` is the width of the project list, in multiples of its text size.
 - `keymap` is `standard`, `vim`, `emacs` or `tmux`.
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.

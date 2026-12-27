@@ -85,11 +85,15 @@ Theme borrowed(const QString& name, const QStringList& colours) {
   theme.terminal.cursor = rgb(colour(2));
   for (int i = 0; i < 16; ++i) theme.terminal.palette[static_cast<size_t>(i)] = rgb(colour(3 + i));
 
+  // On a ground in the middle of the scale even white or black is hard to read,
+  // so the window's own parts move away from it.
+  const QColor strongest = dark ? Qt::white : Qt::black;
   // Black cannot be made any darker.
-  const QColor panel = dark && luminance(ground) > 0.004 ? mix(ground, Qt::black, 0.3) : mix(ground, text, 0.1);
-  const QColor raised = dark ? mix(ground, text, 0.08) : mix(ground, Qt::white, 0.6);
+  const QColor panel = legible(dark && luminance(ground) > 0.004 ? mix(ground, Qt::black, 0.3) : mix(ground, text, 0.1), strongest, 7);
+  const QColor raised = legible(dark ? mix(ground, text, 0.08) : mix(ground, Qt::white, 0.6), strongest, 7);
   // Text that reads well here reads well on all three.
-  const QColor hardest = dark ? raised : panel;
+  const auto harder = [&](const QColor& a, const QColor& b) { return Theme::contrast(strongest, a) < Theme::contrast(strongest, b); };
+  const QColor hardest = std::min({ground, panel, raised}, harder);
   theme.window = {{"ground", ground},
                   {"panel", panel},
                   {"raised", raised},
