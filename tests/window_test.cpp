@@ -127,6 +127,56 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
         "opens": "terminals", "holdToQuit": false, "holdToClose": false})");
   }
 
+  void showsWholePicturesOnly() {
+    const auto bin = home_.path() + "/bin/";
+    const auto picture = [](const QByteArray& colour) {
+      return "\033[?2026h\033[H\033[48;2;" + colour + "m" + QByteArray("\033[K\n").repeated(12) + "\033[m\033[?2026l";
+    };
+    writeFile(bin + "pictures", (picture("255;0;0") + picture("0;255;0")).repeated(500));
+    writeFile(bin + "flood", "#!/bin/sh\nwhile [ -e " + bin.toUtf8() + "going ]; do cat " + bin.toUtf8() + "pictures; done\nprintf '\\n'\n", true);
+    writeFile(bin + "half", "#!/bin/sh\nprintf '\\033[?2026h\\033[H\\033[48;2;0;0;255m\\033[K\\n'\nread -r line\nprintf '\\033[H\\033[K\\033[m\\033[?2026l'\nread -r line\n", true);
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    const auto colours = [&] {
+      const auto image = app.window->grabWindow();
+      const qreal ratio = image.devicePixelRatio();
+      const auto top = app.view->mapToScene({app.view->width() - 40, 0});
+      QSet<QRgb> found;
+      // Well inside the lines that every picture covers.
+      for (int y = 20; y < 160; y += 4) found.insert(image.pixel((QPointF(top.x(), top.y() + y) * ratio).toPoint()));
+      return found;
+    };
+    const auto before = colours();
+    app.type("half");
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.terminal()->busy());
+    QTest::qWait(300);
+    QCOMPARE(colours(), before);
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(colours().contains(qRgb(0, 0, 255)));
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(!app.terminal()->busy());
+
+    for (const bool newestFirst : {false, true}) {
+      app.settings.setNewestFirst(newestFirst);
+      app.type("clear");
+      app.key(Qt::Key_Return);
+      QTRY_VERIFY(app.atPrompt() && app.terminal()->commandCount() == 0);
+      writeFile(bin + "going", {});
+      app.type("flood");
+      app.key(Qt::Key_Return);
+      QTRY_VERIFY(colours() == QSet{qRgb(255, 0, 0)} || colours() == QSet{qRgb(0, 255, 0)});
+      int torn = 0;
+      for (int i = 0; i < 40; ++i) {
+        QTest::qWait(10);
+        torn += colours().size() > 1;
+      }
+      QCOMPARE(torn, 0);
+      QFile::remove(bin + "going");
+      QTRY_VERIFY(!app.terminal()->busy());
+    }
+  }
+
   void putsTheNewestAtTheTop() {
     const auto bin = home_.path() + "/bin/";
     const auto line = [](const QByteArray& colour, const QByteArray& text) { return "printf '\\033[48;2;" + colour + "m" + text + "\\033[K\\033[m\\n'\n"; };

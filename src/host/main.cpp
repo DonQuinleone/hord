@@ -8,6 +8,7 @@
 #include <iterator>
 #include <memory>
 #include <string>
+#include <string_view>
 
 #include <fcntl.h>
 #include <poll.h>
@@ -36,6 +37,8 @@ using Clock = std::chrono::steady_clock;
 constexpr auto kFirstWindowTimeout = std::chrono::seconds(30);
 constexpr size_t kMaxOutputFrame = 1024 * 1024;
 constexpr size_t kMaxBacklog = 4 * 1024 * 1024;
+// Remote hosts rarely know a new terminal's name, so use one they all have.
+constexpr const char* kTerminfo = "xterm-256color";
 
 struct Host {
   std::unique_ptr<Terminal> terminal;
@@ -297,10 +300,10 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (host.child == 0) {
-    // Remote hosts rarely know a new terminal's name, so use one they all have.
-    setenv("TERM", "xterm-256color", 1);
+    setenv("TERM", kTerminfo, 1);
     setenv("COLORTERM", "truecolor", 1);
     setenv("TERM_PROGRAM", "hord", 1);
+    setenv("TERM_PROGRAM_VERSION", HORD_VERSION, 1);
     execvp(argv[4], argv + 4);
     std::perror(argv[4]);
     _exit(127);
@@ -317,6 +320,27 @@ int main(int argc, char** argv) {
     hostOf(userdata)->toPty.append(reinterpret_cast<const char*>(data), length);
   };
   ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_WRITE_PTY, reinterpret_cast<const void*>(reply));
+
+  const GhosttyTerminalXtversionFn version = [](GhosttyTerminal, void*) {
+    constexpr std::string_view name = "hord " HORD_VERSION;
+    return GhosttyString{reinterpret_cast<const uint8_t*>(name.data()), name.size()};
+  };
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_XTVERSION, reinterpret_cast<const void*>(version));
+  const GhosttyString terminfo{reinterpret_cast<const uint8_t*>(kTerminfo), std::strlen(kTerminfo)};
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_TERMINFO_NAME, &terminfo);
+
+  // The window does the copying.
+  const GhosttyTerminalClipboardWriteFn copy = [](GhosttyTerminal, void* userdata, const GhosttyClipboardWrite* write) {
+    GhosttyClipboardWriteReply reply{};
+    reply.size = sizeof reply;
+    reply.result = hostOf(userdata)->client >= 0 ? GHOSTTY_CLIPBOARD_WRITE_RESULT_SUCCESS : GHOSTTY_CLIPBOARD_WRITE_RESULT_DENIED;
+    write->reply(write, &reply);
+  };
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_CLIPBOARD_WRITE, reinterpret_cast<const void*>(copy));
+  // No program may read the clipboard. Without a reply from here it is told so,
+  // but without this it would wait for ever.
+  const GhosttyTerminalClipboardReadFn refuse = [](GhosttyTerminal, void*, const GhosttyClipboardRead*) {};
+  ghostty_terminal_set(host.terminal->handle(), GHOSTTY_TERMINAL_OPT_CLIPBOARD_READ, reinterpret_cast<const void*>(refuse));
 
   const GhosttyTerminalSizeFn sizeReport = [](GhosttyTerminal, void* userdata, GhosttySizeReportSize* out) {
     const Size& size = hostOf(userdata)->size;

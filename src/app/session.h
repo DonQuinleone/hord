@@ -77,6 +77,9 @@ class Session : public QObject {
   void changed();
   void titleChanged();
   void updated();
+  // A program starts, or has finished, a change that is to appear all at once.
+  // Sent while its output is being read.
+  void held(bool held);
   void replaced();
   void clipboard(const QString& text);
 

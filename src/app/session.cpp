@@ -367,6 +367,8 @@ void Session::listen() {
     reply.result = result;
     write->reply(write, &reply);
   };
+  const GhosttyTerminalRenderHoldFn hold = [](GhosttyTerminal, void* self, bool held) { emit sessionOf(self)->held(held); };
+  ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_RENDER_HOLD, reinterpret_cast<const void*>(hold));
   ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_TITLE_CHANGED, reinterpret_cast<const void*>(title));
   ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_BELL, reinterpret_cast<const void*>(bell));
   ghostty_terminal_set(handle, GHOSTTY_TERMINAL_OPT_DESKTOP_NOTIFICATION, reinterpret_cast<const void*>(notify));
