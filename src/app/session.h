@@ -63,6 +63,10 @@ class Session : public QObject {
   // Where its program is now, or where it would start.
   QString folder() const;
   void send(const QByteArray& input);
+  // Types text as a paste does. Several lines would each run as they arrive
+  // unless the program expects a paste. Unless the caller is sure, nothing is
+  // typed then, and this returns false.
+  bool paste(QByteArray text, bool sure = false);
   void report(const QByteArray& bytes);
   void resize(const hord::Size& size);
   void close();

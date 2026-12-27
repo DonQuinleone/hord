@@ -10,6 +10,9 @@ struct Action {
   const char* label;
 };
 
+// The action for a macro is this and its name.
+inline const QString kMacroPrefix = QStringLiteral("macro:");
+
 // Turns key presses into actions. A set is the standard keys with a named
 // layer on top, then the user's own.
 class Keymap {

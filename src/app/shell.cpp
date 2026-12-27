@@ -1,6 +1,7 @@
 #include "app/shell.h"
 
 #include <pwd.h>
+#include <signal.h>
 #include <unistd.h>
 
 #include <QDir>
@@ -8,6 +9,7 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QTimer>
 
 namespace {
 
@@ -21,6 +23,26 @@ bool keep(const QString& path, const QByteArray& text) {
   if (now.open(QIODevice::ReadOnly) && now.readAll() == text) return true;
   QSaveFile file(path);
   return file.open(QIODevice::WriteOnly) && file.write(text) == text.size() && file.commit();
+}
+
+// Printed before the output, because a shell may greet the user first.
+constexpr char kStart = 0x1e;
+
+// What went wrong: the first error, or else the first warning, or else the last
+// thing the program said.
+QString complaint(const QByteArray& errors) {
+  static const QRegularExpression colour("\x1b\\[[0-9;]*m"), box("\\A[│╷╵ ]+"), labelled("\\A\\[?(error|fatal|warning)\\]?: *(.+)", QRegularExpression::CaseInsensitiveOption);
+  QString error, warning, last;
+  for (const auto& line : QString::fromUtf8(errors).remove(colour).split('\n')) {
+    const auto text = line.simplified().remove(box);
+    if (text.isEmpty() || text.contains("job control") || text.contains("terminal process group")) continue;
+    last = text;
+    const auto match = labelled.match(text);
+    auto& kind = match.captured(1).toLower() == "warning" ? warning : error;
+    if (match.hasMatch() && kind.isEmpty()) kind = match.captured(2);
+  }
+  const auto result = !error.isEmpty() ? error : !warning.isEmpty() ? warning : last;
+  return result.size() > 160 ? result.left(159) + "…" : result;
 }
 
 }  // namespace
@@ -77,4 +99,30 @@ exec "${SHELL:-sh}" -l
   for (const char c : text) octal += QString("\\%1").arg(uint(uint8_t(c)), 3, 8, QChar('0'));
   const auto command = "exec sh -c 'eval \"$(printf \"$0\")\"' '" + octal + "'";
   return "'" + QString(command).replace("'", "'\\''") + "'";
+}
+
+QProcess* runInShell(const QString& command, const QString& folder, QProcessEnvironment environment, int timeout, QObject* parent,
+                     std::function<void(const ShellResult&)> done) {
+  auto* process = new QProcess(parent);
+  if (!folder.isEmpty()) process->setWorkingDirectory(folder);
+  // Every shell reads this in the same way, whatever its own rules for quoting.
+  environment.insert("HORD_RUN", "unset HORD_RUN; printf '\\036'; " + command);
+  process->setProcessEnvironment(environment);
+  process->setStandardInputFile(QProcess::nullDevice());
+  // An interactive shell would take over the terminal that Hord was started from.
+  process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
+  QObject::connect(process, &QProcess::finished, parent, [=](int code, QProcess::ExitStatus status) {
+    process->deleteLater();
+    const auto all = process->readAllStandardOutput();
+    done({code, status == QProcess::CrashExit, all.mid(all.indexOf(kStart) + 1), complaint(process->readAllStandardError())});
+  });
+  QTimer::singleShot(timeout, process, [process] { stopInShell(process); });
+  process->start(userShell(), {"-l", "-i", "-c", "exec sh -c \"$HORD_RUN\""});
+  return process;
+}
+
+// Each program leads a session of its own, so this ends whatever it started too.
+void stopInShell(QProcess* process) {
+  if (const auto id = pid_t(process->processId()); id > 0) ::kill(-id, SIGKILL);
+  process->kill();
 }

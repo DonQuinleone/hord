@@ -15,7 +15,8 @@ static NSString* plain(double number) { return [NSNumberFormatter localizedStrin
 static NSImage* logo(const QString& icon) {
   if (icon.isEmpty()) return nil;
   const auto file = Logos::file(icon);
-  NSImage* image = file.isEmpty() ? [NSImage imageWithSystemSymbolName:@"diamond" accessibilityDescription:nil] : [[NSImage alloc] initWithData:file.toNSData()];
+  NSString* symbol = icon == "macro" ? @"play" : @"diamond";
+  NSImage* image = file.isEmpty() ? [NSImage imageWithSystemSymbolName:symbol accessibilityDescription:nil] : [[NSImage alloc] initWithData:file.toNSData()];
   image.size = NSMakeSize(16, 16);
   [image setTemplate:YES];
   return image;
@@ -739,6 +740,8 @@ static int qtModifiers(NSEvent* event) {
 @implementation HordTabs
 - (void)tabView:(NSTabView*)view didSelectTabViewItem:(NSTabViewItem*)item {
   [super tabView:view didSelectTabViewItem:item];
+  // Only the page on show follows changes.
+  [(HordPage*)item.viewController refresh];
   [self fit];
 }
 // Makes the window as tall as the page, keeping its top edge where it is.

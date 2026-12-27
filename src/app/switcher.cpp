@@ -157,6 +157,9 @@ void Switcher::gather(const std::function<void(Item)>& add) {
   for (const auto& tool : workspace_->tools()) {
     add({section, tool.name, tool.icon, {}, -1, [=, this] { workspace_->openTool(tool); }});
   }
+  for (const auto& name : settings_->macroNames()) {
+    add({tr("Macros"), name, "macro", settings_->keymap().shortcut(kMacroPrefix + name), -1, [=, this] { emit action(kMacroPrefix + name); }});
+  }
   static const QRegularExpression numbered("^(terminal|project)-\\d$");
   for (const auto& entry : Keymap::actions()) {
     const QString id = entry.id;

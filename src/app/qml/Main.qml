@@ -45,6 +45,8 @@ Window {
     function act(id, row) {
         if (terminal.run(id))
             return;
+        if (id.startsWith("macro:"))
+            return macros.run(id.slice(6));
         workspace.aim(row);
         const number = id.match(/^(terminal|project)-(\d)$/);
         if (number)
@@ -92,6 +94,7 @@ Window {
         case "refresh-hosts": return workspace.refreshHosts();
         case "settings": return openSettings("");
         case "shortcuts": return openSettings("keyboard");
+        case "edit-macros": return openSettings("macros");
         case "settings-file": Qt.openUrlExternally("file://" + settings.path()); return;
         case "guide": return guideWindow.open();
         case "about": return aboutWindow.open();
@@ -123,6 +126,12 @@ Window {
     Rectangle {
         anchors.fill: terminal
         color: window.settings.glass.ground
+    }
+    Macros {
+        id: macros
+        settings: window.settings
+        workspace: window.workspace
+        onMessage: text => status.message = text
     }
     Hold {
         id: hold

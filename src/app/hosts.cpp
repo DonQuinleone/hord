@@ -2,8 +2,6 @@
 
 #include "app/shell.h"
 
-#include <signal.h>
-
 #include <algorithm>
 
 #include <QDir>
@@ -17,7 +15,6 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
-#include <QTimer>
 
 namespace {
 
@@ -315,15 +312,9 @@ QString HostSource::label() const {
   return path.isEmpty() ? names.value(from, from) : names.value(from, from) + " " + path;
 }
 
-// Each program leads a session of its own, so this ends whatever it started too.
-static void stop(QProcess* process) {
-  if (const auto id = pid_t(process->processId()); id > 0) ::kill(-id, SIGKILL);
-  process->kill();
-}
-
 void HostList::refresh(const QList<HostSource>& sources) {
   ++generation_;
-  for (auto* process : findChildren<QProcess*>()) stop(process);
+  for (auto* process : findChildren<QProcess*>()) stopInShell(process);
   found_ = QList<QList<RemoteHost>>(sources.size());
   status_ = QStringList(sources.size(), tr("Reading"));
   if (sources.isEmpty() && !all_.isEmpty()) {
@@ -368,9 +359,6 @@ void HostList::failed(qsizetype index, const HostSource& source, const QString& 
 
 namespace {
 
-// Printed before the output, because a shell may greet the user first.
-constexpr char kStart = 0x1e;
-
 QString scriptFor(const HostSource& source) {
   if (source.from == "ansible") return "exec ansible-inventory --list";
   if (source.from == "terraform") {
@@ -386,60 +374,30 @@ QString scriptFor(const HostSource& source) {
   return source.command;
 }
 
-// What went wrong: the first error, or else the first warning, or else the last
-// thing the program said.
-QString complaint(const QByteArray& errors) {
-  static const QRegularExpression colour("\x1b\\[[0-9;]*m"), box("\\A[│╷╵ ]+"), labelled("\\A\\[?(error|fatal|warning)\\]?: *(.+)", QRegularExpression::CaseInsensitiveOption);
-  QString error, warning, last;
-  for (const auto& line : QString::fromUtf8(errors).remove(colour).split('\n')) {
-    const auto text = line.simplified().remove(box);
-    if (text.isEmpty() || text.contains("job control") || text.contains("terminal process group")) continue;
-    last = text;
-    const auto match = labelled.match(text);
-    auto& kind = match.captured(1).toLower() == "warning" ? warning : error;
-    if (match.hasMatch() && kind.isEmpty()) kind = match.captured(2);
-  }
-  const auto result = !error.isEmpty() ? error : !warning.isEmpty() ? warning : last;
-  return result.size() > 160 ? result.left(159) + "…" : result;
-}
-
 }  // namespace
 
 void HostList::run(qsizetype index, const HostSource& source) {
-  auto* process = new QProcess(this);
   auto environment = QProcessEnvironment::systemEnvironment();
+  QString folder;
   if (!source.path.isEmpty()) {
     const QFileInfo path(source.path.startsWith('~') ? QDir::homePath() + source.path.mid(1) : source.path);
-    if (!path.exists()) {
-      delete process;
-      return failed(index, source, tr("Not found"));
-    }
+    if (!path.exists()) return failed(index, source, tr("Not found"));
     if (source.from == "terraform" && path.isFile()) {
-      delete process;
       QFile file(path.filePath());
       if (!file.open(QIODevice::ReadOnly)) return failed(index, source, file.errorString());
       return found(index, source, hosts::fromTerraform(file.readAll()));
     }
     const bool project = source.from == "terraform" || QFile::exists(path.filePath() + "/ansible.cfg");
-    process->setWorkingDirectory(path.isDir() && project ? path.filePath() : path.absolutePath());
+    folder = path.isDir() && project ? path.filePath() : path.absolutePath();
     // A project folder uses its own ansible.cfg. Anything else is an inventory.
     if (!project) environment.insert("ANSIBLE_INVENTORY", path.absoluteFilePath());
   }
-  // Every shell reads this in the same way, whatever its own rules for quoting.
-  environment.insert("HORD_READ_HOSTS", "printf '\\036'; " + scriptFor(source));
-  process->setProcessEnvironment(environment);
-  process->setStandardInputFile(QProcess::nullDevice());
-  // An interactive shell would take over the terminal that Hord was started from.
-  process->setUnixProcessParameters(QProcess::UnixProcessFlag::CreateNewSession);
-  connect(process, &QProcess::finished, this, [=, this, generation = generation_](int code, QProcess::ExitStatus status) {
-    process->deleteLater();
+  runInShell(scriptFor(source), folder, environment, kTimeout, this, [=, this, generation = generation_](const ShellResult& result) {
     if (generation != generation_) return;
-    const auto all = process->readAllStandardOutput();
-    const auto output = all.mid(all.indexOf(kStart) + 1);
-    if (status == QProcess::CrashExit) return failed(index, source, tr("No answer after %1 seconds").arg(kTimeout / 1000));
-    if (code == 127) return failed(index, source, tr("Not installed"));
-    const auto why = complaint(process->readAllStandardError());
-    if (code != 0) return failed(index, source, why.isEmpty() ? tr("Cannot be read") : why);
+    if (result.stopped) return failed(index, source, tr("No answer after %1 seconds").arg(kTimeout / 1000));
+    if (result.status == 127) return failed(index, source, tr("Not installed"));
+    if (result.status != 0) return failed(index, source, result.complaint.isEmpty() ? tr("Cannot be read") : result.complaint);
+    const auto& output = result.output;
     if (source.from == "tailscale" || source.from == "netbird") {
       const auto peers = source.from == "tailscale" ? hosts::fromTailscale(output) : hosts::fromNetBird(output);
       return peers ? found(index, source, *peers) : failed(index, source, tr("Not connected"));
@@ -449,9 +407,7 @@ void HostList::run(qsizetype index, const HostSource& source) {
                        : source.from == "coder"     ? hosts::fromCoder(output)
                                                     : hosts::fromCommand(output);
     // Ansible calls an inventory that it cannot read empty.
-    if (hosts.isEmpty() && !why.isEmpty()) return failed(index, source, why);
+    if (hosts.isEmpty() && !result.complaint.isEmpty()) return failed(index, source, result.complaint);
     found(index, source, hosts);
   });
-  QTimer::singleShot(kTimeout, process, [process] { stop(process); });
-  process->start(userShell(), {"-l", "-i", "-c", "exec sh -c \"$HORD_READ_HOSTS\""});
 }

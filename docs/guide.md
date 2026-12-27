@@ -160,6 +160,24 @@ Quitting and closing a terminal ask you to hold the shortcut for a second, and a
 
 In a project with no terminals, press Return to open one.
 
+## Macros
+
+A macro runs a command for you. Add one under Macros in the settings, and choose what happens:
+
+- **Copy output** puts what the command prints on the clipboard.
+- **Copy output as a secret** does the same for passwords. Hord never shows the output, asks clipboard managers not to keep it, and clears it after 45 seconds or when Hord quits. On macOS it also stays off your other devices.
+- **Type output** types it into the terminal, without Return.
+- **Run in this terminal** types the command itself and presses Return.
+- **Run in a new terminal** opens one for the command.
+
+![Macros in the settings on macOS](images/macros-macos.png)
+
+To give a macro a shortcut, open Keyboard in the settings, find "Run macro", press Return and then the new keys. Macros are also in the Commands menu and in Cmd+K.
+
+The first three run out of sight, with your shell's settings and in the folder of the terminal that is open. A command that needs to ask you something has to do so in a window of its own, as password managers do. It is stopped after two minutes.
+
+Several lines are typed only where the program treats them as one paste. Otherwise each line would run as it arrived, so Hord types nothing and says so.
+
 ## Themes
 
 Theme in the View menu lists Hord's own two themes and more than 1,300 others, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
@@ -228,9 +246,10 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "compactProjects": false,
   "projectWidth": 13.5,
   "optionAsAlt": "left",
+  "macros": [{ "name": "Bank password", "command": "pass show bank", "then": "secret" }],
   "tools": [{ "name": "My agent", "command": "my-agent --chat", "icon": "tool" }],
   "keys": {
-    "terminal": { "Mod+P": "search", "Mod+J": null },
+    "terminal": { "Mod+P": "search", "Mod+J": null, "F5": "macro:Bank password" },
     "command": { "x": "copy" }
   }
 }
@@ -245,7 +264,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.
 - `hosts` lists sources: `ssh-config`, `known-hosts`, `ansible`, `terraform`, `tailscale`, `netbird`, `coder` or `command`.
 - `markedHosts` takes what follows `ssh`, or the name of a group or source as Hord shows it.
-- `keys` changes single shortcuts. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
+- `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
+- `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 
 ## Limits
 

@@ -295,7 +295,11 @@ Window {
                     required property var modelData
                     required property int index
                     width: parent.width
-                    height: Math.max(window.unit * 2.4, detail.height + window.unit * 0.4)
+                    height: Math.max(window.unit * 2.4, detail.y + detail.height + window.unit * 0.4)
+                    readonly property real start: symbol.visible ? window.unit * 2 : 0
+                    readonly property real room: (remove.visible ? remove.x - window.unit : width) - start
+                    // The detail goes beneath the name where both don't fit on one line.
+                    readonly property bool stacked: title.implicitWidth + window.unit + detail.implicitWidth > room
                     Icon {
                         id: symbol
                         visible: name
@@ -305,12 +309,13 @@ Window {
                         name: row.modelData.icon
                         colour: window.settings.colours.text
                     }
-                    Label { x: symbol.visible ? window.unit * 2 : 0; width: Math.min(implicitWidth, detail.x - x - window.unit); text: row.modelData.name }
+                    Label { id: title; x: row.start; width: Math.min(implicitWidth, row.room); text: row.modelData.name }
                     Label {
                         id: detail
-                        anchors { right: remove.visible ? remove.left : parent.right; rightMargin: remove.visible ? window.unit : 0 }
-                        width: Math.min(implicitWidth, row.width * 0.55)
-                        height: Math.max(window.unit * 2, implicitHeight)
+                        x: row.start + (row.stacked ? 0 : row.room - width)
+                        y: row.stacked ? title.height : 0
+                        width: Math.min(implicitWidth, row.room)
+                        height: row.stacked ? implicitHeight : Math.max(window.unit * 2, implicitHeight)
                         wrapMode: Text.Wrap
                         elide: Text.ElideNone
                         text: row.modelData.detail

@@ -225,6 +225,19 @@ void Session::send(const QByteArray& input) {
   write(Frame::Input, {input.constData(), static_cast<size_t>(input.size())});
 }
 
+bool Session::paste(QByteArray text, bool sure) {
+  GhosttyTerminalModeConfig mode{GHOSTTY_MODE_BRACKETED_PASTE, false};
+  if (terminal_) ghostty_terminal_get(terminal_->handle(), GHOSTTY_TERMINAL_DATA_MODE, &mode);
+  const bool bracketed = mode.value;
+  if (!sure && !bracketed && !ghostty_paste_is_safe(text.constData(), size_t(text.size()))) return false;
+  QByteArray out(text.size() + 16, Qt::Uninitialized);
+  size_t written = 0;
+  if (ghostty_paste_encode(text.data(), size_t(text.size()), bracketed, reinterpret_cast<uint8_t*>(out.data()), size_t(out.size()), &written) == GHOSTTY_SUCCESS) {
+    send(out.first(qsizetype(written)));
+  }
+  return true;
+}
+
 void Session::report(const QByteArray& bytes) {
   if (!ended_) write(Frame::Report, {bytes.constData(), static_cast<size_t>(bytes.size())});
 }

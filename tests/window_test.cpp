@@ -1,5 +1,6 @@
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QMimeData>
 #include <QProcess>
 #include <QQmlEngine>
 #include <QQuickWindow>
@@ -14,6 +15,7 @@
 #include "app/logos.h"
 #include "app/keymap.h"
 #include "app/preferences.h"
+#include "app/secret.h"
 #include "app/settings.h"
 #include "app/switcher.h"
 #include "app/terminalview.h"
@@ -969,6 +971,76 @@ stty sane
     QCOMPARE(shape(), GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
   }
 
+  void runsMacros() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    auto* clipboard = QGuiApplication::clipboard();
+    const auto add = [&](const char* name, const char* command, const char* then) { QCOMPARE(app.settings.addMacro({name, command, then}), QString()); };
+    const auto run = [&](const QString& name) { QMetaObject::invokeMethod(app.window, "run", QVariant("macro:" + name), QVariant(-1)); };
+    add("Lines", "printf 'one\\ntwo\\n'", "copy");
+    add("Secret", "echo hunter2", "secret");
+    add("Locked", "echo hunter2 >&2; exit 3", "secret");
+    add("Broken", "echo 'error: no such vault' >&2; exit 1", "copy");
+    add("Word", "echo word", "type");
+    add("Two lines", "printf 'echo a\\necho b'", "type");
+    add("Here", "echo here", "here");
+    add("Elsewhere", "sleep 5", "open");
+    QVERIFY(!app.settings.addMacro({"Here", "ls", "copy"}).isEmpty());
+
+    clipboard->clear();
+    run("Lines");
+    QTRY_COMPARE(clipboard->text(), "one\ntwo");
+    QCOMPARE(app.message(), "Lines: 2 lines copied");
+    run("Broken");
+    QTRY_COMPARE(app.message(), "Broken: no such vault");
+    QCOMPARE(clipboard->text(), "one\ntwo");
+
+    run("Secret");
+    QTRY_COMPARE(clipboard->text(), "hunter2");
+    QCOMPARE(clipboard->mimeData()->data("x-kde-passwordManagerHint"), "secret");
+    QCOMPARE(app.message(), "Secret copied for 45 seconds");
+    run("Locked");
+    QTRY_COMPARE(app.message(), "Locked failed with status 3");
+
+    run("Word");
+    QTRY_COMPARE(app.cursor(), 9);
+    for (int i = 0; i < 4; ++i) app.key(Qt::Key_Backspace);
+    QTRY_VERIFY(app.atPrompt());
+    // This shell would run each line as it arrived.
+    app.run("bind 'set enable-bracketed-paste off'");
+    run("Two lines");
+    QTRY_VERIFY(app.message().contains("nothing was typed"));
+    QVERIFY(app.atPrompt());
+
+    // Any shortcut can run a macro, and goes when the macro does.
+    QCOMPARE(app.settings.setShortcut("macro:Here", Qt::Key_F5, Qt::NoModifier), QString());
+    const auto before = app.terminal()->commandCount();
+    app.key(Qt::Key_F5);
+    QTRY_VERIFY(app.terminal()->commandCount() == before + 1 && app.atPrompt());
+    QCOMPARE(app.terminal()->output(before, false), "here");
+    app.settings.removeMacro(int(app.settings.macroNames().indexOf("Here")));
+    QVERIFY(app.settings.keymap().sequences("macro:Here").isEmpty());
+
+    run("Elsewhere");
+    QCOMPARE(app.workspace.current()->name(), "Elsewhere");
+    app.workspace.closeTerminal();
+  }
+
+  void takesSecretsAway() {
+    auto* clipboard = QGuiApplication::clipboard();
+    SecretClipboard secrets;
+    QSignalSpy cleared(&secrets, &SecretClipboard::cleared);
+    secrets.copy("hunter2", 20);
+    QCOMPARE(clipboard->text(), "hunter2");
+    QTRY_COMPARE(cleared.size(), 1);
+    QCOMPARE(clipboard->text(), QString());
+    secrets.copy("hunter2", 20);
+    clipboard->setText("something else");
+    QTest::qWait(60);
+    QCOMPARE(clipboard->text(), "something else");
+    QCOMPARE(cleared.size(), 1);
+  }
+
   void hasReadableThemes() {
     QVERIFY(Theme::all().size() > 1000);
     for (const auto& theme : Theme::all()) {
@@ -1161,6 +1233,9 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
     };
     app.settings.addHostSource({"known-hosts", {}, {}, {}});
     app.settings.setHostMarked("Ansible · webservers", true);
+    app.settings.addMacro({"Bank password", "pass show bank", "secret"});
+    app.settings.addMacro({"Today's date", "date +%F", "type"});
+    app.settings.addMacro({"Restart nginx", "sudo systemctl restart nginx", "here"});
     for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
       app.settings.setTheme(theme);
       app.settings.setFontSize(size);

@@ -81,6 +81,7 @@ const QList<Action>& Keymap::actions() {
       {"font", "Font"},
       {"keep-running", "Keep terminals running"},
       {"refresh-hosts", "Refresh hosts"},
+      {"edit-macros", "Edit macros"},
       {"settings", "Settings"},
       {"settings-file", "Open settings file"},
       {"shortcuts", "Keyboard shortcuts"},
@@ -184,7 +185,7 @@ void Keymap::layer(const QJsonObject& modes) {
       }
       const auto sequence = parse(text, kMac);
       const QString action = it.value().toString();
-      const bool known = std::any_of(actions().begin(), actions().end(), [&](const Action& a) { return action == a.id; });
+      const bool known = action.startsWith(kMacroPrefix) || std::any_of(actions().begin(), actions().end(), [&](const Action& a) { return action == a.id; });
       if (sequence.isEmpty() || (!known && !it.value().isNull())) {
         problems_.append(it.key());
       } else if (known) {
