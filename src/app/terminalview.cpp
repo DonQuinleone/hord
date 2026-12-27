@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 #include <QAccessible>
@@ -122,6 +123,12 @@ struct TerminalView::Scene : QSGTransformNode {
     uint64_t generation = 0;
     std::shared_ptr<QSGTexture> texture;
   };
+  struct Placed {
+    GhosttyImageLayer layer;
+    int32_t z;
+    QRectF target, source;
+    std::shared_ptr<QSGTexture> texture;
+  };
 
   Scene() {
     for (QSGNode* layer : std::initializer_list<QSGNode*>{behind, backs, trail, below, texts, above, cursor}) appendChildNode(layer);
@@ -135,7 +142,8 @@ struct TerminalView::Scene : QSGTransformNode {
   QuadLayer* cursor = new QuadLayer;
   GlyphSheet sheet;
   std::vector<Row> rows;
-  QHash<uint32_t, Texture> textures;
+  QHash<uint32_t, Texture> textures, used;
+  std::vector<Placed> placed;
   int cursorRow = -1;
 };
 
@@ -269,43 +277,129 @@ void TerminalView::itemChange(ItemChange change, const ItemChangeData& data) {
 
 int TerminalView::commandCount() const { return handle() ? int(session_->terminal()->commandCount()) : 0; }
 
+bool TerminalView::newestFirst() const {
+  GhosttyTerminalScreen screen{};
+  if (!handle() || !settings_ || !settings_->newestFirst()) return false;
+  ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+  return screen == GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+}
+
+qint64 TerminalView::Layout::length() const {
+  return std::accumulate(groups.begin(), groups.end(), qint64(0), [](qint64 sum, const hord::Rows& rows) { return sum + rows.to - rows.from; });
+}
+
+qint64 TerminalView::Layout::lineOf(qint64 row) const {
+  qint64 line = 0;
+  for (const auto& rows : groups) {
+    if (row >= rows.from && row < rows.to) return line + row - rows.from;
+    line += rows.to - rows.from;
+  }
+  return 0;
+}
+
+qint64 TerminalView::Layout::rest() const {
+  // The end of a command that is still running matters more than its start.
+  return groups.empty() ? 0 : std::max<qint64>(0, qint64(groups.front().to) - groups.front().from - lines);
+}
+
+int TerminalView::Pass::lineOf(int y) const {
+  for (const auto& strip : strips) {
+    if (y >= strip.y && y < strip.y + strip.count) return strip.line + y - strip.y;
+  }
+  return -1;
+}
+
+TerminalView::Layout TerminalView::layout(bool all) const {
+  Layout result;
+  if (!handle()) return result;
+  GhosttyTerminalScrollbar bar{};
+  ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
+  result.lines = qint64(bar.len);
+  if (!newestFirst()) {
+    result.groups = {{0, uint32_t(bar.total)}};
+    result.top = qint64(bar.offset);
+    return result;
+  }
+  const auto& terminal = *session_->terminal();
+  const auto held = terminal.position(terminal.held);
+  result.groups = terminal.newestFirst(all || held ? UINT32_MAX : uint32_t(bar.len));
+  result.top = held ? std::clamp<qint64>(result.lineOf(held->y), 0, std::max<qint64>(0, result.length() - result.lines)) : result.rest();
+  return result;
+}
+
+std::vector<TerminalView::Pass> TerminalView::passes() const {
+  const auto shown = layout(false);
+  const int lines = int(shown.lines);
+  if (!newestFirst()) return {{shown.top, {{0, lines, 0}}}};
+  std::vector<Strip> left;
+  qint64 line = -shown.top;
+  for (const auto& rows : shown.groups) {
+    const qint64 size = qint64(rows.to) - rows.from, hidden = std::max<qint64>(0, -line), at = line + hidden;
+    if (at >= lines) break;
+    if (size > hidden) left.push_back({int(rows.from + hidden), int(std::min(size - hidden, lines - at)), int(at)});
+    line += size;
+  }
+  std::vector<Pass> result;
+  while (!left.empty()) {
+    int end = 0;
+    for (const auto& strip : left) end = std::max(end, strip.y + strip.count);
+    Pass pass{std::max(0, end - lines), {}};
+    std::vector<Strip> next;
+    for (const auto& strip : left) {
+      const int before = std::clamp(int(pass.from) - strip.y, 0, strip.count);
+      if (before > 0) next.push_back({strip.y, before, strip.line});
+      if (before < strip.count) pass.strips.push_back({strip.y + before - int(pass.from), strip.count - before, strip.line + before});
+    }
+    result.push_back(std::move(pass));
+    left = std::move(next);
+  }
+  return result;
+}
+
 bool TerminalView::scrolledBack() const {
+  if (!handle()) return false;
+  if (newestFirst()) return session_->terminal()->position(session_->terminal()->held).has_value();
   bool active = true;
-  if (handle()) ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
+  ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_VIEWPORT_ACTIVE, &active);
   return !active;
 }
 
-qint64 TerminalView::viewportTop() const {
-  GhosttyTerminalScrollbar bar{};
-  if (handle()) ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
-  return qint64(bar.offset);
+void TerminalView::moveViewport(GhosttyTerminalScrollViewportTag tag, size_t row) const {
+  GhosttyTerminalScrollViewport to{};
+  to.tag = tag;
+  if (tag == GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW) to.value.row = row;
+  ghostty_terminal_scroll_viewport(handle(), to);
 }
 
-void TerminalView::scrollBy(qint64 rows) {
+void TerminalView::scrollTo(qint64 line) {
   if (!handle()) return;
-  GhosttyTerminalScrollViewport to{};
-  to.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_DELTA;
-  to.value.delta = static_cast<intptr_t>(rows);
-  ghostty_terminal_scroll_viewport(handle(), to);
+  const auto shown = layout(true);
+  line = std::clamp<qint64>(line, 0, std::max<qint64>(0, shown.length() - shown.lines));
+  if (!newestFirst()) {
+    moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW, size_t(line));
+  } else {
+    auto& terminal = *session_->terminal();
+    terminal.held.reset();
+    if (line != shown.rest()) {
+      qint64 left = line;
+      for (const auto& rows : shown.groups) {
+        const qint64 size = qint64(rows.to) - rows.from;
+        if (left < size) {
+          terminal.held = terminal.track(GHOSTTY_POINT_TAG_SCREEN, 0, uint32_t(rows.from + left));
+          break;
+        }
+        left -= size;
+      }
+    }
+  }
   redraw();
   emit scrolled();
 }
 
-void TerminalView::scrollToRow(size_t row) {
-  if (!handle()) return;
-  GhosttyTerminalScrollViewport to{};
-  to.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW;
-  to.value.row = row;
-  ghostty_terminal_scroll_viewport(handle(), to);
-  redraw();
-  emit scrolled();
-}
-
-void TerminalView::scrollToEnd() {
+void TerminalView::scrollToPrompt() {
   if (!handle() || !scrolledBack()) return;
-  GhosttyTerminalScrollViewport to{};
-  to.tag = GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM;
-  ghostty_terminal_scroll_viewport(handle(), to);
+  session_->terminal()->held.reset();
+  moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
   redraw();
   emit scrolled();
 }
@@ -321,14 +415,10 @@ void TerminalView::choose(int first, int last) {
   // of it does not fit.
   const auto focus = size_t(extending_ && anchor_ == first_ ? last_ : first_);
   const auto command = terminal.commands(focus, 1).front();
-  GhosttyTerminalScrollbar bar{};
-  ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
-  const size_t top = command.row, end = command.endRow;
-  if (top < bar.offset || end - top >= bar.len) {
-    scrollToRow(top);
-  } else if (end > bar.offset + bar.len) {
-    scrollToRow(end - bar.len);
-  }
+  const auto shown = layout(true);
+  const qint64 top = shown.lineOf(command.row), end = top + command.endRow - command.row;
+  if (top < shown.top || end - top >= shown.lines) scrollTo(top);
+  else if (end > shown.top + shown.lines) scrollTo(end - shown.lines);
   if (QAccessible::isActive()) {
     QAccessibleAnnouncementEvent spoken(this, QString::fromStdString(command.text) + ", " + lineCount(lineCountOf(terminal, focus)));
     QAccessible::updateAccessibility(&spoken);
@@ -405,7 +495,7 @@ void TerminalView::copy(bool withCommand) {
   copyText(parts.join('\n'));
   if (commandMode_ && first_ >= 0) {
     leaveSelection();
-    scrollToEnd();
+    scrollToPrompt();
   }
 }
 
@@ -414,21 +504,23 @@ void TerminalView::paste(bool sure) {
   if (!session_ || text.isEmpty()) return;
   if (!session_->paste(text, sure)) return emit action("confirm-paste");
   leaveSelection();
-  scrollToEnd();
+  scrollToPrompt();
 }
 
 bool TerminalView::run(const QString& id) {
-  if (id == "previous-command") step(-1, false);
-  else if (id == "next-command") step(1, false);
-  else if (id == "extend-previous") step(-1, true);
-  else if (id == "extend-next") step(1, true);
+  // These go up and down the window, whichever way round it is.
+  const int up = newestFirst() ? 1 : -1;
+  if (id == "previous-command") step(up, false);
+  else if (id == "next-command") step(-up, false);
+  else if (id == "extend-previous") step(up, true);
+  else if (id == "extend-next") step(-up, true);
   else if (id == "extend") {
-    if (first_ < 0) step(-1, false);
+    if (first_ < 0) step(up, false);
     extending_ = !extending_;
     anchor_ = first_;
     if (!extending_) choose(first_, first_);
   } else if (id == "first-command" || id == "last-command") {
-    const int target = id == "first-command" ? 0 : commandCount() - 1;
+    const int target = (id == "first-command") == (up < 0) ? 0 : commandCount() - 1;
     if (extending_) choose(std::min(anchor_, target), std::max(anchor_, target));
     else showCommand(target);
   } else if (id == "copy") copy(false);
@@ -442,13 +534,13 @@ bool TerminalView::run(const QString& id) {
   } else if (id == "terminal-mode") {
     leaveSelection();
     clearTextSelection();
-    scrollToEnd();
+    scrollToPrompt();
   } else if (id == "page-up") scrollBy(-std::max(1, lines_ - 1));
   else if (id == "page-down") scrollBy(std::max(1, lines_ - 1));
   else if (id == "half-page-up") scrollBy(-std::max(1, lines_ / 2));
   else if (id == "half-page-down") scrollBy(std::max(1, lines_ / 2));
-  else if (id == "top") scrollToRow(0);
-  else if (id == "bottom") scrollToEnd();
+  else if (id == "top") scrollTo(0);
+  else if (id == "bottom") scrollTo(std::numeric_limits<qint64>::max());
   else if (id == "send-prefix") {
     if (session_) session_->send("\x02");
   } else return false;
@@ -493,7 +585,7 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
   if (bytes.isEmpty()) return;
   if (first_ >= 0) leaveSelection();
   clearTextSelection();
-  scrollToEnd();
+  scrollToPrompt();
   emit message({});
   session_->send(bytes);
 }
@@ -508,7 +600,7 @@ void TerminalView::keyReleaseEvent(QKeyEvent* event) {
 void TerminalView::inputMethodEvent(QInputMethodEvent* event) {
   if (!commandMode_ && session_ && !event->commitString().isEmpty()) {
     leaveSelection();
-    scrollToEnd();
+    scrollToPrompt();
     session_->send(event->commitString().toUtf8());
   }
   event->accept();
@@ -518,9 +610,12 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const {
   if (query == Qt::ImEnabled) return true;
   if (query == Qt::ImCursorRectangle && handle()) {
     uint16_t x = 0, y = 0;
+    size_t above = 0;
     ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_CURSOR_X, &x);
     ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_CURSOR_Y, &y);
-    return QRectF(kPadding + kBar + x * cellWidth_, kPadding + y * cellHeight_, cellWidth_, cellHeight_);
+    ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &above);
+    const auto shown = layout(false);
+    return QRectF(kPadding + kBar + x * cellWidth_, kPadding + (shown.lineOf(qint64(above) + y) - shown.top) * cellHeight_, cellWidth_, cellHeight_);
   }
   return QQuickItem::inputMethodQuery(query);
 }
@@ -543,11 +638,34 @@ QPoint TerminalView::cellAt(QPointF position) const {
           std::clamp(int((position.y() - kPadding) / cellHeight_), 0, std::max(0, lines_ - 1))};
 }
 
+std::optional<GhosttyPointCoordinate> TerminalView::contentAt(QPointF position) const {
+  const auto cell = cellAt(position);
+  const auto shown = layout(true);
+  qint64 line = shown.top + cell.y();
+  for (const auto& rows : shown.groups) {
+    const qint64 size = qint64(rows.to) - rows.from;
+    if (line < size) return GhosttyPointCoordinate{uint16_t(cell.x()), uint32_t(rows.from + line)};
+    line -= size;
+  }
+  return {};
+}
+
 bool TerminalView::reportMouse(GhosttyMouseAction action, Qt::MouseButton button, QPointF position, Qt::KeyboardModifiers modifiers) {
   bool tracking = false;
   if (!handle() || (modifiers & Qt::ShiftModifier)) return false;
   ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &tracking);
   if (!tracking) return false;
+  if (newestFirst()) {
+    // Programs count from the top of their own screen.
+    uint16_t lines = 0;
+    size_t above = 0;
+    ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_ROWS, &lines);
+    ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS, &above);
+    const auto at = contentAt(position);
+    const bool own = at && at->y >= above;
+    if (!own && action == GHOSTTY_MOUSE_ACTION_PRESS) return false;
+    position.ry() += ((own ? int(at->y - above) : lines - 1) - cellAt(position).y()) * cellHeight_;
+  }
   const qreal ratio = window()->effectiveDevicePixelRatio();
   ghostty_mouse_encoder_set_from_terminal(mouseEncoder_, handle());
   GhosttyMouseEncoderSize size{};
@@ -583,10 +701,10 @@ void TerminalView::mousePressEvent(QMouseEvent* event) {
   if (reportMouse(GHOSTTY_MOUSE_ACTION_PRESS, event->button(), event->position(), event->modifiers())) return;
   if (event->button() != Qt::LeftButton) return;
   clearTextSelection();
-  dragging_ = true;
   selecting_ = false;
-  const auto cell = cellAt(event->position());
-  dragStart_ = {uint16_t(cell.x()), uint32_t(cell.y()) + uint32_t(viewportTop())};
+  const auto at = contentAt(event->position());
+  dragging_ = at.has_value();
+  if (at) dragStart_ = *at;
   redraw();
 }
 
@@ -600,17 +718,24 @@ void TerminalView::mouseMoveEvent(QMouseEvent* event) {
   if (!handle()) return;
   if (event->position().y() < 0) scrollBy(-1);
   if (event->position().y() > height()) scrollBy(1);
-  const auto end = cellAt(event->position());
+  const auto shown = layout(true);
+  const auto group = std::find_if(shown.groups.begin(), shown.groups.end(), [&](const hord::Rows& rows) { return dragStart_.y >= rows.from && dragStart_.y < rows.to; });
+  if (group == shown.groups.end()) return;
+  // What is next to a command here is not what is next to it in the text.
+  const auto cell = cellAt(event->position());
+  const qint64 row = group->from + shown.top + cell.y() - shown.lineOf(group->from);
+  const GhosttyPointCoordinate end = row < group->from ? GhosttyPointCoordinate{0, group->from}
+                                     : row >= group->to ? GhosttyPointCoordinate{uint16_t(columns_ - 1), group->to - 1}
+                                                        : GhosttyPointCoordinate{uint16_t(cell.x()), uint32_t(row)};
   // A click that trembles is still a click.
-  if (!selecting_ && end.x() == dragStart_.x && uint32_t(end.y()) + uint32_t(viewportTop()) == dragStart_.y) return;
+  if (!selecting_ && end.x == dragStart_.x && end.y == dragStart_.y) return;
   selecting_ = true;
   GhosttySelection selection{};
   GhosttyPoint point{};
   point.tag = GHOSTTY_POINT_TAG_SCREEN;
   point.value.coordinate = dragStart_;
   if (ghostty_terminal_grid_ref(handle(), point, &selection.start) != GHOSTTY_SUCCESS) return;
-  point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
-  point.value.coordinate = {uint16_t(end.x()), uint32_t(end.y())};
+  point.value.coordinate = end;
   if (ghostty_terminal_grid_ref(handle(), point, &selection.end) != GHOSTTY_SUCCESS) return;
   ghostty_terminal_set(handle(), GHOSTTY_TERMINAL_OPT_SELECTION, &selection);
   redraw();
@@ -623,10 +748,11 @@ void TerminalView::mouseReleaseEvent(QMouseEvent* event) {
 
 void TerminalView::mouseDoubleClickEvent(QMouseEvent* event) {
   if (reportMouse(GHOSTTY_MOUSE_ACTION_PRESS, event->button(), event->position(), event->modifiers()) || !handle()) return;
-  const auto cell = cellAt(event->position());
+  const auto at = contentAt(event->position());
+  if (!at) return;
   GhosttyPoint point{};
-  point.tag = GHOSTTY_POINT_TAG_VIEWPORT;
-  point.value.coordinate = {uint16_t(cell.x()), uint32_t(cell.y())};
+  point.tag = GHOSTTY_POINT_TAG_SCREEN;
+  point.value.coordinate = *at;
   GhosttyTerminalSelectWordOptions word{};
   word.size = sizeof word;
   GhosttySelection selection{};
@@ -658,22 +784,11 @@ void TerminalView::wheelEvent(QWheelEvent* event) {
   }
 }
 
-void TerminalView::drawImages(Scene* scene) {
-  clear(scene->behind);
-  clear(scene->below);
-  clear(scene->above);
+void TerminalView::findImages(Scene* scene, const Pass& pass) {
   GhosttyKittyGraphics graphics = nullptr;
   if (ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS || !graphics) return;
   if (ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &images_) != GHOSTTY_SUCCESS) return;
 
-  struct Placed {
-    GhosttyImageLayer layer;
-    int32_t z;
-    QRectF target, source;
-    std::shared_ptr<QSGTexture> texture;
-  };
-  std::vector<Placed> placed;
-  QHash<uint32_t, Scene::Texture> used;
   while (ghostty_render_state_image_iterator_next(images_)) {
     const auto get = [this]<typename T>(GhosttyRenderStateImageData key, T value) {
       ghostty_render_state_image_get(images_, key, &value);
@@ -682,24 +797,37 @@ void TerminalView::drawImages(Scene* scene) {
     if (get(GHOSTTY_RENDER_STATE_IMAGE_DATA_PROTOCOL, GhosttyImageProtocol{}) != GHOSTTY_IMAGE_PROTOCOL_KITTY) continue;
     const auto id = get(GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_ID, uint32_t{});
     const auto generation = get(GHOSTTY_RENDER_STATE_IMAGE_DATA_IMAGE_GENERATION, uint64_t{});
-    auto texture = used.value(id);
+    auto texture = scene->used.value(id);
     if (!texture.texture) texture = scene->textures.value(id);
     if (!texture.texture || texture.generation != generation) {
       const auto image = readImage(graphics, id);
       if (image.isNull()) continue;
       texture = {generation, std::shared_ptr<QSGTexture>(window()->createTextureFromImage(image))};
     }
-    used.insert(id, texture);
+    scene->used.insert(id, texture);
     const QRectF target(
         pixels(kPadding + kBar) + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_COL, int32_t{}) * cell_.width() + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_X, uint32_t{}),
         pixels(kPadding) + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_VIEWPORT_ROW, int32_t{}) * cell_.height() + get(GHOSTTY_RENDER_STATE_IMAGE_DATA_CELL_OFFSET_Y, uint32_t{}),
         get(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_WIDTH, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_PIXEL_HEIGHT, uint32_t{}));
     const QRectF source(get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_X, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_Y, uint32_t{}),
                         get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_WIDTH, uint32_t{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_SOURCE_HEIGHT, uint32_t{}));
-    placed.push_back({get(GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER, GhosttyImageLayer{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_Z, int32_t{}), target, source, texture.texture});
+    const QTransform into = QTransform::fromTranslate(-target.x(), -target.y()) * QTransform::fromScale(source.width() / target.width(), source.height() / target.height()) *
+                            QTransform::fromTranslate(source.x(), source.y());
+    for (const auto& strip : pass.strips) {
+      const QRectF part = target & QRectF(0, pixels(kPadding) + strip.y * cell_.height(), pixels(width()), strip.count * cell_.height());
+      if (part.isEmpty()) continue;
+      scene->placed.push_back({get(GHOSTTY_RENDER_STATE_IMAGE_DATA_LAYER, GhosttyImageLayer{}), get(GHOSTTY_RENDER_STATE_IMAGE_DATA_Z, int32_t{}),
+                               part.translated(0, (strip.line - strip.y) * cell_.height()), into.mapRect(part), texture.texture});
+    }
   }
-  std::stable_sort(placed.begin(), placed.end(), [](const Placed& a, const Placed& b) { return a.z < b.z; });
-  for (const auto& image : placed) {
+}
+
+void TerminalView::drawImages(Scene* scene) {
+  clear(scene->behind);
+  clear(scene->below);
+  clear(scene->above);
+  std::stable_sort(scene->placed.begin(), scene->placed.end(), [](const Scene::Placed& a, const Scene::Placed& b) { return a.z < b.z; });
+  for (const auto& image : scene->placed) {
     auto* node = window()->createImageNode();
     node->setTexture(image.texture.get());
     node->setOwnsTexture(false);
@@ -709,7 +837,8 @@ void TerminalView::drawImages(Scene* scene) {
     auto* layer = image.layer == GHOSTTY_IMAGE_LAYER_ABOVE_TEXT ? scene->above : image.layer == GHOSTTY_IMAGE_LAYER_BELOW_TEXT ? scene->below : scene->behind;
     layer->appendChildNode(node);
   }
-  scene->textures = used;
+  scene->placed.clear();
+  scene->textures = std::exchange(scene->used, {});
 }
 
 QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
@@ -734,28 +863,45 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
     }
   }
 
-  ghostty_render_state_update(state_, handle());
-  uint16_t lines = 0;
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
+  const bool moves = newestFirst();
+  const auto passes = this->passes();
   GhosttyRenderStateColors theme{};
   theme.size = sizeof theme;
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLORS, &theme);
   GhosttyRenderStateCursor cursor{};
-  cursor.size = sizeof cursor;
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &cursor);
-  GhosttyRenderStateDirty dirty{};
-  ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+  const auto draw = [&](bool all) {
+    if (moves) scene->rows.clear();
+    for (const auto& pass : passes) {
+      if (moves) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_ROW, size_t(pass.from));
+      ghostty_render_state_update(state_, handle());
+      uint16_t lines = 0;
+      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROWS, &lines);
+      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLORS, &theme);
+      GhosttyRenderStateDirty dirty{};
+      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty);
+      GhosttyRenderStateCursor here{};
+      here.size = sizeof here;
+      ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_CURSOR, &here);
+      const int line = here.viewport_has_value ? pass.lineOf(here.viewport_y) : -1;
+      here.viewport_has_value = line >= 0;
+      if (line >= 0) here.viewport_y = uint16_t(line);
+      if (line >= 0 || !cursor.viewport_has_value) cursor = here;
 
+      all = all || moves || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
+      scene->rows.resize(lines);
+      drawRows(scene, pass, all, theme, here);
+      findImages(scene, pass);
+      const GhosttyRenderStateDirty done = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
+      ghostty_render_state_set(state_, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
+    }
+  };
   const bool newFont = scene->sheet.use(font_, ratio_, cell_);
-  const bool all = std::exchange(redraw_, false) || newFont || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL || scene->rows.size() != lines;
-  scene->rows.resize(lines);
-  drawRows(scene, all, theme, cursor);
+  draw(std::exchange(redraw_, false) || newFont);
   if (scene->sheet.full()) {
     scene->sheet.clear();
-    drawRows(scene, true, theme, cursor);
+    scene->placed.clear();
+    draw(true);
   }
-  const GhosttyRenderStateDirty done = GHOSTTY_RENDER_STATE_DIRTY_FALSE;
-  ghostty_render_state_set(state_, GHOSTTY_RENDER_STATE_OPT_DIRTY, &done);
+  if (moves) moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
 
   // Characters are drawn pixel for pixel, so they have to start on one.
   const QPointF corner = mapToScene({}) * ratio_;
@@ -797,46 +943,38 @@ bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
   return cursorShown(cursor) && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
 }
 
-void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
+void TerminalView::drawRows(Scene* scene, const Pass& pass, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
   uint16_t columns = 0;
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
-  const int lines = int(scene->rows.size());
   const Colour ground = colour(theme.background), ink = colour(theme.foreground);
   const Colour marked = blend(ground, ink, 0.35);
   const Colour band = colour(QColor(settings_->colours()["block"].toString()));
   const int cursorRow = cursorShown(cursor) ? cursor.viewport_y : -1;
   const bool solid = cursorSolid(cursor);
 
-  qint64 bandTop = -1, bandEnd = -1, offset = 0;
   std::vector<hord::Command> chosen;
-  if (first_ >= 0) {
-    chosen = session_->terminal()->commands(size_t(first_), size_t(last_ - first_) + 1);
-    if (!chosen.empty()) {
-      GhosttyTerminalScrollbar bar{};
-      ghostty_terminal_get(handle(), GHOSTTY_TERMINAL_DATA_SCROLLBAR, &bar);
-      offset = qint64(bar.offset);
-      bandTop = qint64(chosen.front().row) - offset;
-      bandEnd = qint64(chosen.back().endRow) - offset;
-    }
-  }
+  if (first_ >= 0) chosen = session_->terminal()->commands(size_t(first_), size_t(last_ - first_) + 1);
 
   const int left = pixels(kPadding + kBar);
   ghostty_render_state_get(state_, GHOSTTY_RENDER_STATE_DATA_ROW_ITERATOR, &rows_);
-  for (int y = 0; ghostty_render_state_row_iterator_next(rows_) && y < lines; ++y) {
+  for (int y = 0; ghostty_render_state_row_iterator_next(rows_); ++y) {
+    const int line = pass.lineOf(y);
+    if (line < 0 || line >= int(scene->rows.size())) continue;
     bool rowDirty = false;
     ghostty_render_state_row_get(rows_, GHOSTTY_RENDER_STATE_ROW_DATA_DIRTY, &rowDirty);
-    if (!all && !rowDirty && y != cursorRow && y != scene->cursorRow) continue;
+    if (!all && !rowDirty && line != cursorRow && line != scene->cursorRow) continue;
     const bool clean = false;
     ghostty_render_state_row_set(rows_, GHOSTTY_RENDER_STATE_ROW_OPT_DIRTY, &clean);
 
-    auto& row = scene->rows[size_t(y)];
+    auto& row = scene->rows[size_t(line)];
+    const qint64 number = pass.from + y;
     row.back.clear();
     row.text.clear();
-    const int top = pixels(kPadding) + y * cell_.height();
+    const int top = pixels(kPadding) + line * cell_.height();
     const auto fill = [&](int x, int width, Colour with) {
       row.back.push_back({int16_t(x), int16_t(top), int16_t(width), int16_t(cell_.height()), with});
     };
-    if (y >= bandTop && y < bandEnd) {
+    if (!chosen.empty() && number >= chosen.front().row && number < chosen.back().endRow) {
       fill(0, pixels(width()), band);
       fill(0, pixels(kBar), colour(accent_));
     }
@@ -844,8 +982,8 @@ void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColo
     // The first column of a chosen command's own text on this row.
     int boldFrom = columns;
     for (const auto& command : chosen) {
-      if (offset + y == command.typed.y) boldFrom = command.typed.x;
-      else if (offset + y > command.typed.y && offset + y <= command.lastRow) boldFrom = 0;
+      if (number == command.typed.y) boldFrom = command.typed.x;
+      else if (number > command.typed.y && number <= command.lastRow) boldFrom = 0;
     }
 
     GhosttyRenderStateRowSelection selection{};
@@ -887,7 +1025,7 @@ void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColo
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fore = blend(fore, back[3] ? back : ground, 0.4);
       if (hasSelection && x >= selection.start_x && x <= selection.end_x) back = marked;
-      if (solid && y == cursorRow && x == cursor.viewport_x) fore = ground;
+      if (solid && line == cursorRow && x == cursor.viewport_x) fore = ground;
       if (back != backColour) {
         endBack(x);
         backColour = back;
@@ -910,7 +1048,7 @@ void TerminalView::drawRows(Scene* scene, bool all, const GhosttyRenderStateColo
       if (style.flags & GHOSTTY_STYLE_FLAG_STRIKETHROUGH) scene->sheet.addStrikethrough(row.text, at, top, fore);
     }
     endBack(columns);
-    if (solid && y == cursorRow) {
+    if (solid && line == cursorRow) {
       fill(left + cursor.viewport_x * cell_.width(), cell_.width(), theme.cursor_has_value ? colour(theme.cursor) : ink);
     }
   }

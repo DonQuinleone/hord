@@ -51,6 +51,7 @@ class Settings : public QObject {
   Q_PROPERTY(bool showStatusBar READ showStatusBar WRITE setShowStatusBar NOTIFY changed)
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
+  Q_PROPERTY(bool newestFirst READ newestFirst WRITE setNewestFirst NOTIFY changed)
   Q_PROPERTY(QString optionAsAlt READ optionAsAlt WRITE setOptionAsAlt NOTIFY changed)
   Q_PROPERTY(QVariantList shortcuts READ shortcuts NOTIFY keysChanged)
   Q_PROPERTY(QStringList macroNames READ macroNames NOTIFY keysChanged)
@@ -140,6 +141,8 @@ class Settings : public QObject {
   void setProjectWidth(qreal width);
   Q_INVOKABLE void resetProjectWidth();
   Q_INVOKABLE void stepProjectWidth(int by);
+  bool newestFirst() const { return value("newestFirst", false).toBool(); }
+  void setNewestFirst(bool on) { set("newestFirst", on); }
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
   QList<HostSource> hostSources() const;

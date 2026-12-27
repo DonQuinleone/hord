@@ -78,15 +78,43 @@ class TerminalView : public QQuickItem {
  private:
   struct Scene;
 
+  // Which rows are shown where. A line counts from the first row to show.
+  struct Layout {
+    std::vector<hord::Rows> groups;
+    // The line at the top of the window, and how many fit.
+    qint64 top = 0, lines = 0;
+
+    qint64 length() const;
+    qint64 lineOf(qint64 row) const;
+    // Where the window is when nobody has scrolled.
+    qint64 rest() const;
+  };
+  // Rows that are next to each other in the viewport and in the window.
+  struct Strip {
+    int y, count, line;
+  };
+  // What can be drawn with the viewport in one place.
+  struct Pass {
+    qint64 from;
+    std::vector<Strip> strips;
+
+    int lineOf(int y) const;
+  };
+
   GhosttyTerminal handle() const;
   bool mode(GhosttyMode mode) const;
   void measure();
   void refresh();
   void redraw();
-  qint64 viewportTop() const;
-  void scrollBy(qint64 rows);
-  void scrollToRow(size_t row);
-  void scrollToEnd();
+  // Full-screen programs always look the same.
+  bool newestFirst() const;
+  // Without all of it, the groups below the window can be taken together.
+  Layout layout(bool all) const;
+  std::vector<Pass> passes() const;
+  void moveViewport(GhosttyTerminalScrollViewportTag tag, size_t row = 0) const;
+  void scrollTo(qint64 line);
+  void scrollBy(qint64 lines) { scrollTo(layout(true).top + lines); }
+  void scrollToPrompt();
   void step(int by, bool extend);
   void choose(int first, int last);
   void leaveSelection();
@@ -96,12 +124,14 @@ class TerminalView : public QQuickItem {
   bool textSelected() const;
   void clearTextSelection();
   QPoint cellAt(QPointF position) const;
+  std::optional<GhosttyPointCoordinate> contentAt(QPointF position) const;
   bool reportMouse(GhosttyMouseAction action, Qt::MouseButton button, QPointF position, Qt::KeyboardModifiers modifiers);
   void focusChanged(GhosttyFocusEvent event);
-  void drawRows(Scene* scene, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
+  void drawRows(Scene* scene, const Pass& pass, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   void drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
   // Draws what follows the cursor when it jumps.
   void drawTrail(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor);
+  void findImages(Scene* scene, const Pass& pass);
   void drawImages(Scene* scene);
   // Keeps a cursor that blinks in sight while something happens.
   void showCursor();

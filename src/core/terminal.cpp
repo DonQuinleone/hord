@@ -158,8 +158,7 @@ void Terminal::settle() {
     moveTo(*prompt);
     send("\x1b[J");
   } else {
-    uint32_t row = scrolled + get<uint16_t>(GHOSTTY_TERMINAL_DATA_ROWS) - 1;
-    while (row > at.y && blank(text({0, row}, {lastColumn(), row}))) --row;
+    const uint32_t row = used() - 1;
     moveTo(row);
     if (!blank(text({0, row}, {lastColumn(), row}))) send("\r\n");
   }
@@ -468,8 +467,9 @@ uint32_t Terminal::rowsAbove(const std::vector<Place>& places) const {
   return above;
 }
 
-std::vector<Terminal::Place> Terminal::places() const {
+std::vector<Terminal::Place> Terminal::places(uint32_t enough) const {
   std::vector<Place> result;
+  const uint32_t bottom = cursor().y;
   // The newest first: whatever they cover, for example after the screen was
   // cleared, is gone.
   for (auto entry = entries_.rbegin(); entry != entries_.rend(); ++entry) {
@@ -483,6 +483,7 @@ std::vector<Terminal::Place> Terminal::places() const {
       place.lastRow = output->x == 0 ? output->y - 1 : output->y;
     }
     result.push_back(place);
+    if (result.size() > kCompared && bottom > place.row && bottom - place.row >= enough) break;
   }
   std::reverse(result.begin(), result.end());
   if (const auto above = rowsAbove(result)) {
@@ -555,6 +556,45 @@ GhosttyPointCoordinate Terminal::end(const std::vector<Place>& places, size_t co
     if (blank(current)) return {0, row};
   }
   return {0, cursor().y + 1};
+}
+
+uint32_t Terminal::used() const {
+  const uint32_t at = cursor().y;
+  uint32_t row = static_cast<uint32_t>(get<size_t>(GHOSTTY_TERMINAL_DATA_TOTAL_ROWS)) - 1;
+  if (row > at && blank(text({0, at + 1}, {lastColumn(), row}))) return at + 1;
+  while (row > at && blank(text({0, row}, {lastColumn(), row}))) --row;
+  return row + 1;
+}
+
+std::vector<Rows> Terminal::newestFirst(uint32_t enough) const {
+  const auto known = places(enough);
+  const auto scrolled = static_cast<uint32_t>(get<size_t>(GHOSTTY_TERMINAL_DATA_SCROLLBACK_ROWS));
+  const auto total = static_cast<uint32_t>(get<size_t>(GHOSTTY_TERMINAL_DATA_TOTAL_ROWS));
+  const uint32_t bottom = used();
+  std::vector<Rows> result;
+  uint32_t to = bottom;
+  const auto add = [&](uint32_t from) {
+    if (from >= to) return;
+    result.push_back({from, to});
+    // A cleared screen stays clear below what has been written since.
+    if (from == scrolled && scrolled > 0 && bottom < total) result.push_back({bottom, total});
+    to = from;
+  };
+
+  const bool working = busy();
+  if (known.empty()) {
+    if (const auto prompt = position(next_.prompt); prompt && !working) add(prompt->y);
+  } else if (!working || known.back().entry != &entries_.back()) {
+    const auto after = end(known, known.size() - 1);
+    uint32_t start = after.x > 0 ? after.y + 1 : after.y;
+    if (const auto prompt = position(next_.prompt); prompt && !working) start = prompt->y;
+    // A program that cleared the screen took its command line with it.
+    if (working) start = std::max(start, scrolled);
+    add(std::clamp(start, known.back().lastRow + 1, std::max(known.back().lastRow + 1, cursor().y)));
+  }
+  for (auto place = known.rbegin(); place != known.rend(); ++place) add(place->row);
+  add(0);
+  return result;
 }
 
 std::optional<int32_t> Terminal::lastStatus() const {
