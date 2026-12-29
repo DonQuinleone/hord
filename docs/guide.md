@@ -280,6 +280,10 @@ When there isn't room for everything, shortcuts go first and then whatever doesn
 
 Cmd+/ hides the bar and brings it back. On Linux, use the View menu or choose a shortcut of your own. While it is hidden, messages such as "5 lines copied" appear in the corner.
 
+## Menu bar
+
+On Linux, the menus are in a bar at the top of the window. Turn off "Show the menu bar" under Appearance to hide it. Then press and let go of Alt on its own, and the bar appears over the terminal with the File menu open; it goes again when the menu closes. Alt held for a shortcut, such as Alt+B, leaves it hidden.
+
 ## Themes
 
 Theme in the View menu lists Hord's own two themes and more than 1,300 others, including Catppuccin, Dracula, Gruvbox, Nord, Solarized and Tokyo Night. Type to filter. Hord shows each one as you move through the list, Return keeps it and Escape goes back.
