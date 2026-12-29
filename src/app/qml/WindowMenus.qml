@@ -24,6 +24,12 @@ MenuBar {
         if (!opened)
             Qt.callLater(() => revealed = revealed && opened);
     }
+    readonly property AltTap altTap: AltTap {
+        onTapped: {
+            if (!bar.settings.showMenuBar && bar.Window.active)
+                bar.reveal();
+        }
+    }
 
     property Menu context
     function popup(kind, row, at) {

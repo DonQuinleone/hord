@@ -1569,16 +1569,37 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_VERIFY(!bar->isVisible());
     QTRY_VERIFY(top() < shown);
     const auto hidden = top();
+    const auto tap = [&](QWindow* window, Qt::KeyboardModifiers held = {}) {
+      QTest::keyPress(window, Qt::Key_Alt, held);
+      QTest::keyRelease(window, Qt::Key_Alt, held);
+    };
     app.key(Qt::Key_B, Qt::AltModifier);
-    QVERIFY(!bar->isVisible());
+    tap(app.window, Qt::ControlModifier);
+    // Alt that the window manager takes for a shortcut of its own.
     QTest::keyPress(app.window, Qt::Key_Alt);
+    QEvent away(QEvent::WindowDeactivate);
+    QCoreApplication::sendEvent(app.window, &away);
     QTest::keyRelease(app.window, Qt::Key_Alt);
+    QTest::qWait(50);
+    QVERIFY(!bar->isVisible());
+    tap(app.window);
     QTRY_VERIFY(bar->isVisible());
+    QVERIFY(bar->property("opened").toBool());
     // It goes over the terminal, which keeps its size.
     QCOMPARE(top(), hidden);
     app.key(Qt::Key_Escape);
     QTRY_VERIFY(!bar->isVisible());
     QTRY_VERIFY(app.view->hasActiveFocus());
+    // Alt in another of Hord's windows is that window's.
+    app.key(Qt::Key_Comma, kMod);
+    QPointer settings = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(settings));
+    tap(settings);
+    QTest::qWait(50);
+    QVERIFY(!bar->isVisible());
+    // A right click still has its menu while the bar is hidden.
+    QMetaObject::invokeMethod(app.window, "popup", QVariant("status"), QVariant(-1), QVariant(QPointF(40, 40)));
+    QTRY_VERIFY(bar->property("context").value<QObject*>() && bar->property("context").value<QObject*>()->property("visible").toBool());
   }
 
   void opensMenusOnTheProjectList() {

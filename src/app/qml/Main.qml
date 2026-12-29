@@ -176,12 +176,6 @@ Window {
         onReadyChanged: bar = macMenus.createObject(window, { settings: window.settings, workspace: window.workspace })
         onBarChanged: bar?.chosen.connect(window.choose)
     }
-    AltTap {
-        onTapped: {
-            if (!window.settings.showMenuBar)
-                menus.item?.reveal();
-        }
-    }
     // The other windows exist only while they are open, so that a change of
     // text size does not lay out windows nobody can see.
     component Other: Loader {

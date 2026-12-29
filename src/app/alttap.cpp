@@ -23,6 +23,8 @@ bool AltTap::eventFilter(QObject*, QEvent* event) {
     }
     case QEvent::MouseButtonPress:
     case QEvent::Wheel:
+    case QEvent::FocusOut:
+    case QEvent::WindowDeactivate:
       alone_ = false;
       break;
     default:
