@@ -40,7 +40,7 @@ FocusScope {
         "": QT_TR_NOOP("Search"),
         "commands": QT_TR_NOOP("Commands"),
         "links": QT_TR_NOOP("Links"),
-        "hosts": QT_TR_NOOP("Connect to host"),
+        "hosts": QT_TR_NOOP("Connect to remote"),
         "marked-hosts": QT_TR_NOOP("Mark commands on"),
         "font": QT_TR_NOOP("Font"),
         "dark-theme": QT_TR_NOOP("Dark theme"),

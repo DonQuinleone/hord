@@ -20,6 +20,7 @@ Rectangle {
         acceptedButtons: Qt.RightButton
         onTapped: at => list.menuWanted("list", -1, at.scenePosition)
     }
+    function showFirst() { view.positionViewAtBeginning(); }
     // The row being dragged, and the one it would go before.
     property int carried: -1
     property int landing: -1

@@ -124,15 +124,12 @@ class Settings : public QObject {
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
   void setKeepRunning(bool keep) { set("keepRunning", keep); }
-  // "home", "projects", "terminals" or "chosen".
-  QString opens() const { return value("opens", "projects").toString(); }
+  // "home", "projects" or "terminals".
+  QString opens() const;
   void setOpens(const QString& what) { set("opens", what); }
   // "last", "maximised" or "full-screen".
   QString window() const { return value("window", "last").toString(); }
   void setWindow(const QString& state) { set("window", state); }
-  // The projects to open when that is "chosen".
-  QJsonArray startProjects() const { return value("startProjects", QJsonArray()).toArray(); }
-  void setStartProjects(const QJsonArray& projects) { set("startProjects", projects); }
   bool holdToQuit() const { return value("holdToQuit", true).toBool(); }
   void setHoldToQuit(bool hold) { set("holdToQuit", hold); }
   bool holdToClose() const { return value("holdToClose", true).toBool(); }
@@ -151,6 +148,7 @@ class Settings : public QObject {
   bool compactProjects() const { return value("compactProjects", false).toBool(); }
   void setCompactProjects(bool compact) { set("compactProjects", compact); }
   // In multiples of the label size. A width too small for names is compact.
+  static constexpr qreal kNarrowestList = 8, kWidestList = 40;
   qreal projectWidth() const;
   void setProjectWidth(qreal width);
   Q_INVOKABLE void resetProjectWidth();
@@ -204,8 +202,6 @@ class Settings : public QObject {
   void removeMacro(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
   Q_INVOKABLE void removeTool(int index);
-  QString addStartProject(const QString& name, const QString& folder);
-  void removeStartProject(int index);
 
   // Every action with its label and its shortcuts in both modes.
   QVariantList shortcuts() const;
@@ -222,6 +218,8 @@ class Settings : public QObject {
   QVariantMap colours() const { return colourTheme().window; }
   QVariantList projectColours() const { return colourTheme().projects; }
   QVariantMap glass() const;
+  // The colours of the dark or the light theme, whichever is in use.
+  Q_INVOKABLE QVariantMap look(bool dark) const;
   hord::Colours terminalColours() const;
 
   Keymap& keymap() { return keymap_; }

@@ -41,8 +41,6 @@ QString expanded(QString path) {
 }
 
 constexpr qreal kProjectWidth = 13.5;
-constexpr qreal kNarrowest = 8;
-constexpr qreal kWidest = 40;
 
 }  // namespace
 
@@ -373,24 +371,6 @@ QString Settings::addTool(const QString& name, const QString& command) {
   return {};
 }
 
-QString Settings::addStartProject(const QString& name, const QString& folder) {
-  if (name.trimmed().isEmpty()) return tr("Name missing");
-  auto path = folder.trimmed();
-  if (path.startsWith("~")) path.replace(0, 1, QDir::homePath());
-  if (!path.isEmpty() && !QFileInfo(path).isDir()) return tr("No such folder");
-  auto list = startProjects();
-  list.append(QJsonObject{{"name", name.trimmed()}, {"colour", int(list.size())}, {"folder", folder.trimmed()}});
-  setStartProjects(list);
-  return {};
-}
-
-void Settings::removeStartProject(int index) {
-  auto list = startProjects();
-  if (index < 0 || index >= list.size()) return;
-  list.removeAt(index);
-  setStartProjects(list);
-}
-
 void Settings::setRedact(bool on) {
   set("redact", on);
   if (on) keepRedactRules();
@@ -596,6 +576,20 @@ QVariantMap Settings::glass() const {
   return result;
 }
 
+QVariantMap Settings::look(bool dark) const {
+  const auto* theme = Theme::find(dark ? darkTheme() : lightTheme());
+  if (!theme) theme = &Theme::all()[dark ? 0 : 1];
+  auto result = theme->window;
+  result["projects"] = theme->projects;
+  return result;
+}
+
+// "chosen" opened a list of projects, which Hord no longer keeps.
+QString Settings::opens() const {
+  const auto what = value("opens", "projects").toString();
+  return what == "chosen" ? "projects" : what;
+}
+
 QString Settings::cursorTrail() const {
   const auto style = value("cursorTrail", "off").toString();
   // Before there were styles, this was the length.
@@ -643,17 +637,17 @@ void Settings::previewTheme(const QString& name) {
   emit changed();
 }
 
-qreal Settings::projectWidth() const { return qBound(kNarrowest, value("projectWidth", kProjectWidth).toDouble(), kWidest); }
+qreal Settings::projectWidth() const { return qBound(kNarrowestList, value("projectWidth", kProjectWidth).toDouble(), kWidestList); }
 
 void Settings::setProjectWidth(qreal width) {
-  set("compactProjects", width < kNarrowest - 1);
-  if (!compactProjects()) set("projectWidth", qBound(kNarrowest, width, kWidest));
+  set("compactProjects", width < kNarrowestList - 1);
+  if (!compactProjects()) set("projectWidth", qBound(kNarrowestList, width, kWidestList));
 }
 
 void Settings::resetProjectWidth() { setProjectWidth(kProjectWidth); }
 
 void Settings::stepProjectWidth(int by) {
   set("showProjects", true);
-  if (!compactProjects()) return setProjectWidth(by < 0 && projectWidth() <= kNarrowest ? 0 : projectWidth() + 2 * by);
+  if (!compactProjects()) return setProjectWidth(by < 0 && projectWidth() <= kNarrowestList ? 0 : projectWidth() + 2 * by);
   if (by > 0) set("compactProjects", false);
 }

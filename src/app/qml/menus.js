@@ -4,7 +4,7 @@
 // more, "-" is a separator, and "tools", "colours" and "macros" become submenus.
 const menus = [
     [QT_TR_NOOP("File"), ["new-shell", "new-tool", "tools", "hosts…", "new-project…", "-", "rename…", "close-terminal"]],
-    [QT_TR_NOOP("Edit"), ["copy", "copy-with-command", "paste"]],
+    [QT_TR_NOOP("Edit"), ["copy", "copy-with-command", "paste", "-", "find…"]],
     [QT_TR_NOOP("Commands"), ["previous-command", "next-command", "extend-previous", "extend-next", "first-command", "last-command", "-", "commands…", "links…", "-", "macros"]],
     [QT_TR_NOOP("View"), ["search…", "toggle-projects", "compact-projects", "wider-projects", "narrower-projects", "toggle-status-bar", "-", "bigger", "smaller", "normal-size", "theme…", "full-screen", "-", "top", "bottom", "page-up", "page-down"]],
     [QT_TR_NOOP("Projects"), ["next-project", "previous-project", "-", "collapse-project", "move-project-up", "move-project-down", "-", "rename-project…", "project-colour…", "project-folder…", "close-project"]],
