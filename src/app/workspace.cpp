@@ -155,15 +155,17 @@ void Workspace::load() {
   project_ = static_cast<size_t>(qMax(0, root["project"].toInt()));
   if (project_ < projects_.size() && root.contains("terminal")) project().open = static_cast<size_t>(qMax(0, root["terminal"].toInt()));
 
-  // Terminals that were left running come back whatever the settings are now.
-  // The rest start when they are opened.
+  // Terminals come back only when the settings ask for them, and those left
+  // running end otherwise. The rest start when they are opened.
   const auto opens = settings_->opens();
   for (auto& p : projects_) {
     const auto* open = p.open < p.sessions.size() ? p.sessions[p.open].get() : nullptr;
     std::erase_if(p.sessions, [&](const auto& s) {
-      if (s->reconnect()) return false;
-      s->restoreHistory();
-      if (opens == "terminals") return false;
+      if (opens == "terminals") {
+        if (!s->reconnect()) s->restoreHistory();
+        return false;
+      }
+      s->end();
       leaveSplit(p, s.get());
       return true;
     });

@@ -8,8 +8,8 @@
 
 #include "app/settings.h"
 
-// Makes the shortcuts that close and quit wait until they have been held down
-// for a moment, so that a slip does nothing.
+// Makes the shortcuts that close and quit wait for a second press, or until
+// they have been held down for a moment, so that a slip does nothing.
 class Hold : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -18,6 +18,7 @@ class Hold : public QObject {
   // that there is time to read what to do.
   Q_PROPERTY(QString action READ action NOTIFY changed)
   Q_PROPERTY(bool holding READ holding NOTIFY changed)
+  Q_PROPERTY(bool twice READ twice NOTIFY changed)
   Q_PROPERTY(int time READ time CONSTANT)
 
  public:
@@ -25,10 +26,12 @@ class Hold : public QObject {
 
   QString action() const { return action_; }
   bool holding() const { return finish_.isActive(); }
+  bool twice() const { return twice_; }
   static int time() { return 1000; }
 
   // Whether an action has to wait. Only a shortcut waits, and a key that is
-  // held down acts once however long it is held.
+  // held down acts once however long it is held, or not at all when it is to
+  // be pressed twice.
   Q_INVOKABLE bool takes(const QString& action);
 
  signals:
@@ -58,5 +61,6 @@ class Hold : public QObject {
   QString action_;
   std::optional<Press> press_;
   int key_ = 0;
-  QTimer finish_, forget_;
+  bool twice_ = false;
+  QTimer finish_, forget_, again_;
 };
