@@ -36,9 +36,6 @@ QString LocalModel::Offer::file() const { return QUrl(url).fileName(); }
 
 const QList<LocalModel::Offer>& LocalModel::offers() {
   static const QList<Offer> list = {
-      {"qwen2.5-1.5b", "Qwen2.5 1.5B",
-       "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/9eadc66189c7641e1ddd226b8267a9119b2ce2d4/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-       986048768, "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"},
       {"llama3.2-3b", "Llama 3.2 3B",
        "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
        2019377696, "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff"},
@@ -71,9 +68,9 @@ const LocalModel::Offer& LocalModel::server() {
 }
 
 QString LocalModel::recommended(qint64 memory, bool accelerated) {
-  // Without a graphics chip, larger models would not answer in time.
-  if (!accelerated) return memory < 16 * kGiB ? "qwen2.5-1.5b" : "llama3.2-3b";
-  return memory < 12 * kGiB ? "qwen2.5-1.5b" : memory <= 24 * kGiB ? "llama3.2-3b" : "qwen2.5-7b";
+  // Smaller models found no secrets at all. Without a graphics chip, larger
+  // ones would not answer in time.
+  return accelerated && memory > 24 * kGiB ? "qwen2.5-7b" : "llama3.2-3b";
 }
 
 QString LocalModel::recommended() {

@@ -588,11 +588,11 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
 
   void recommendsModels() {
     constexpr qint64 gib = qint64(1) << 30;
-    QCOMPARE(LocalModel::recommended(8 * gib, true), "qwen2.5-1.5b");
+    QCOMPARE(LocalModel::recommended(8 * gib, true), "llama3.2-3b");
     QCOMPARE(LocalModel::recommended(16 * gib, true), "llama3.2-3b");
     QCOMPARE(LocalModel::recommended(24 * gib, true), "llama3.2-3b");
     QCOMPARE(LocalModel::recommended(32 * gib, true), "qwen2.5-7b");
-    QCOMPARE(LocalModel::recommended(8 * gib, false), "qwen2.5-1.5b");
+    QCOMPARE(LocalModel::recommended(8 * gib, false), "llama3.2-3b");
     QCOMPARE(LocalModel::recommended(64 * gib, false), "llama3.2-3b");
     for (const auto& offer : LocalModel::offers()) QVERIFY(offer.url.startsWith("https://huggingface.co/") && offer.sha256.size() == 64);
   }

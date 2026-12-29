@@ -49,12 +49,11 @@ The rules live in `redaction.json`, next to the settings file, which "Open Rules
 }
 ```
 
-"Look for secrets with" can also ask a local model to find what the rules missed, and Hord hides only text that is really there. Nothing leaves your computer. Hord offers three models and recommends one for your computer's memory and chip:
+"Look for secrets with" can also ask a local model to find what the rules missed, and Hord hides only text that is really there. Nothing leaves your computer. Hord offers two models and recommends one for your computer's memory and chip:
 
 | Model | Download | Recommended for |
 | --- | --- | --- |
-| Qwen2.5 1.5B Instruct | 1.0 GB | under 12 GB of memory, or under 16 GB without Apple silicon |
-| Llama 3.2 3B Instruct | 2.0 GB | 12 to 24 GB, or 16 GB and more without Apple silicon |
+| Llama 3.2 3B Instruct | 2.0 GB | up to 24 GB of memory, or any amount without Apple silicon |
 | Qwen2.5 7B Instruct | 4.7 GB | more than 24 GB with Apple silicon |
 
 "Download Model" fetches the model from Hugging Face, and llama.cpp's server from its GitHub releases the first time, checks the size and SHA-256 of each, and keeps them in `~/Library/Application Support/hord` on macOS and `~/.local/share/hord` on Linux. The list shows how far a download has got, and "Cancel Download" stops it. "Remove Model" deletes it again, and the server with the last one. While hiding with a model is on, Hord runs the server on a free port of your computer only, with a key that changes each time, and stops it when you turn that off or quit. Without Apple silicon the server runs on the processor alone.
@@ -421,7 +420,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `statusParts` can hold `terminal`, `branch`, `folder`, `host`, `result`, `time`, `hints`, `space` and commands. `every` is in seconds.
 - `showStatusBar` can be `false`.
 - `newestFirst` can be `true`.
-- `redact` hides secrets in what is copied, with the rules in `redaction.json`. `redactWith` is `patterns` for the rules alone or `model` to ask a local model too. `redactModel` is `qwen2.5-1.5b`, `llama3.2-3b` or `qwen2.5-7b` for one Hord runs, `ollama` for Ollama's smallest, or the name of an Ollama model such as `llama3.2:1b`. Without it, Hord asks the model it recommends once that is downloaded, and Ollama's smallest before that. Globs left in `redactPatterns` by older versions move into `redaction.json` when Hord writes it.
+- `redact` hides secrets in what is copied, with the rules in `redaction.json`. `redactWith` is `patterns` for the rules alone or `model` to ask a local model too. `redactModel` is `llama3.2-3b` or `qwen2.5-7b` for one Hord runs, `ollama` for Ollama's smallest, or the name of an Ollama model such as `llama3.2:1b`. Without it, Hord asks the model it recommends once that is downloaded, and Ollama's smallest before that. Globs left in `redactPatterns` by older versions move into `redaction.json` when Hord writes it.
 - `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
 - `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 
