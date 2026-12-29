@@ -57,12 +57,15 @@ qt_add_qml_module(hord-app
     src/app/surround.cpp src/app/surround.h
     src/app/switcher.cpp src/app/switcher.h
     src/app/terminalview.cpp src/app/terminalview.h
+    src/app/cursortrail.cpp src/app/cursortrail.h
+    src/app/cursorpreview.cpp src/app/cursorpreview.h
     src/app/theme.cpp src/app/theme.h
     src/app/window.cpp src/app/window.h
     src/app/workspace.cpp src/app/workspace.h
   QML_FILES
     src/app/qml/AboutWindow.qml
     src/app/qml/Choice.qml
+    src/app/qml/CursorSample.qml
     src/app/qml/Divider.qml
     src/app/qml/EmptyProject.qml
     src/app/qml/Field.qml

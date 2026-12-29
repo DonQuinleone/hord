@@ -186,7 +186,8 @@ Window {
                                 [Preferences.Number]: number,
                                 [Preferences.Button]: button,
                                 [Preferences.List]: rows,
-                                [Preferences.Shortcuts]: shortcuts
+                                [Preferences.Shortcuts]: shortcuts,
+                                [Preferences.Preview]: preview
                             })[item.kind]
                     }
                 }
@@ -271,6 +272,23 @@ Window {
             Press { text: "−"; Accessible.name: qsTr("%1, smaller").arg(item.title); onClicked: parent.step(-1) }
             Label { text: parent.value; width: window.unit * 3; horizontalAlignment: Text.AlignHCenter }
             Press { text: "+"; Accessible.name: qsTr("%1, bigger").arg(item.title); onClicked: parent.step(1) }
+        }
+    }
+    Component {
+        id: preview
+        Item {
+            implicitHeight: sample.height
+            CursorSample {
+                id: sample
+                settings: window.settings
+                width: Math.min(parent.width, implicitWidth)
+                height: implicitHeight
+            }
+            Rectangle {
+                anchors { fill: sample; margins: -1 }
+                color: "transparent"
+                border { width: 1; color: window.settings.colours.line }
+            }
         }
     }
     Component {

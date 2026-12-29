@@ -13,6 +13,7 @@
 #include <QVariantAnimation>
 #include <QtQml/qqmlregistration.h>
 
+#include "app/cursortrail.h"
 #include "app/keys.h"
 #include "app/redact.h"
 #include "app/session.h"
@@ -195,17 +196,16 @@ class TerminalView : public QQuickItem {
   std::optional<hord::Link> link_;
   // The address where the button went down.
   std::string pressed_;
-  bool blinkedOff_ = false;
+  // When the cursor was last kept on, in seconds, and how it looks now.
+  double litAt_ = 0;
+  CursorLight light_;
 
   QFont font_;
   // The size of a character in device pixels, and in the units Qt uses.
   QSize cell_;
   qreal ratio_ = 1, cellWidth_ = 1, cellHeight_ = 1;
   int columns_ = 0, lines_ = 0;
-  // The end of the trail in device pixels, and when it last moved.
-  std::optional<QPointF> tail_;
-  std::chrono::steady_clock::time_point tailMoved_;
-  bool trailing_ = false;
+  CursorTrail trail_;
   bool redraw_ = true;
 
   int first_ = -1, last_ = -1, anchor_ = -1;

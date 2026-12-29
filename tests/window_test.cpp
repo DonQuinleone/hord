@@ -13,6 +13,7 @@
 
 #include <unistd.h>
 
+#include "app/cursortrail.h"
 #include "app/hosts.h"
 #include "app/logos.h"
 #include "app/keymap.h"
@@ -447,6 +448,38 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.settings.setRedact(false);
     app.key(Qt::Key_C, kMod);
     QCOMPARE(QGuiApplication::clipboard()->text(), "DB_PASSWORD=hunter22 jo@example.com");
+  }
+
+  void trailsFollowJumpsOnly() {
+    const QSizeF cell(10, 20);
+    for (const QString style : {"smear", "comet", "sparks", "echo", "ripple"}) {
+      CursorTrail trail;
+      double now = 0;
+      const auto at = [&](int column, int line) {
+        trail.follow(QRectF(QPointF(column * cell.width(), line * cell.height()), cell), cell, style, false, now);
+        now += 0.016;
+      };
+      for (int column = 0; column < 20; ++column) at(column, 0);
+      QVERIFY2(trail.triangles().empty(), qPrintable(style));
+      at(19, 10);
+      QVERIFY2(!trail.triangles().empty() && trail.moving(), qPrintable(style));
+      for (int i = 0; i < 200; ++i) at(19, 10);
+      QVERIFY2(trail.triangles().empty() && !trail.moving(), qPrintable(style));
+    }
+  }
+
+  void readsCursorSettings() {
+    writeFile(home_.path() + "/settings.json", R"({"cursorTrail": "long", "cursorColour": "pink"})");
+    Settings settings;
+    settings.load();
+    QCOMPARE(settings.cursorTrail(), "smear");
+    QCOMPARE(settings.cursorTrailLength(), "long");
+    QCOMPARE(settings.terminalColours().cursor.r, QColor(settings.projectColours()[4].toString()).red());
+    settings.setCursorColour("#123456");
+    QCOMPARE(settings.terminalColours().cursor.b, 0x56);
+    QCOMPARE(cursorLight("blink", 0.6, 1).level, 0);
+    QCOMPARE(cursorLight("glow", 0, 1).glow, 0);
+    QVERIFY(cursorLight("pulse", 0.75, 1).level > 0.2);
   }
 
   void hasVimKeys() {
@@ -1184,10 +1217,19 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.settings.cursor(), "bar");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorColour(), "teal");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
     QCOMPARE(app.settings.cursorBlink(), "on");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
-    QCOMPARE(app.settings.cursorTrail(), "short");
+    QCOMPARE(app.settings.cursorAnimation(), "fade");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorTrail(), "smear");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorTrailLength(), "long");
     press(Qt::Key_Tab);
     press(Qt::Key_Space);
     QVERIFY(!app.settings.markCommands());

@@ -104,9 +104,19 @@ class Settings : public QObject {
   // "program" when a program asks for it, "on" or "off".
   QString cursorBlink() const { return value("cursorBlink", "program").toString(); }
   void setCursorBlink(const QString& when) { set("cursorBlink", when); }
-  // "off", "short" or "long".
-  QString cursorTrail() const { return value("cursorTrail", "off").toString(); }
-  void setCursorTrail(const QString& length) { set("cursorTrail", length); }
+  // "blink", "fade", "pulse" or "glow", whenever the cursor is animated.
+  QString cursorAnimation() const { return value("cursorAnimation", "blink").toString(); }
+  void setCursorAnimation(const QString& animation) { set("cursorAnimation", animation); }
+  // "off", "smear", "comet", "sparks", "echo" or "ripple".
+  QString cursorTrail() const;
+  void setCursorTrail(const QString& style) { set("cursorTrail", style); }
+  // "short" or "long".
+  QString cursorTrailLength() const;
+  void setCursorTrailLength(const QString& length) { set("cursorTrailLength", length); }
+  // "theme", one of the project colours by name, or a colour such as "#ff8800".
+  QString cursorColour() const { return value("cursorColour", "theme").toString(); }
+  void setCursorColour(const QString& colour) { set("cursorColour", colour); }
+  static const QStringList& projectColourIds();
   QString keymapName() const;
   void setKeymapName(const QString& name) { set("keymap", name); }
   bool keepRunning() const { return value("keepRunning", false).toBool(); }
@@ -198,7 +208,7 @@ class Settings : public QObject {
   QVariantMap colours() const { return colourTheme().window; }
   QVariantList projectColours() const { return colourTheme().projects; }
   QVariantMap glass() const;
-  hord::Colours terminalColours() const { return colourTheme().terminal; }
+  hord::Colours terminalColours() const;
 
   Keymap& keymap() { return keymap_; }
   const Keymap& keymap() const { return keymap_; }
