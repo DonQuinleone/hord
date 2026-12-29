@@ -18,20 +18,24 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
+int dial(const std::string& path) {
+  sockaddr_un address{};
+  address.sun_family = AF_UNIX;
+  std::strcpy(address.sun_path, path.c_str());
+  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  do {
+    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    const auto* to = reinterpret_cast<sockaddr*>(&address);
+    if (connect(fd, to, sizeof address) == 0) return fd;
+    close(fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  } while (Clock::now() < deadline);
+  return -1;
+}
+
 class Window {
  public:
-  explicit Window(const std::string& path) {
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    std::strcpy(address.sun_path, path.c_str());
-    const auto deadline = Clock::now() + std::chrono::seconds(5);
-    do {
-      fd_ = socket(AF_UNIX, SOCK_STREAM, 0);
-      if (connect(fd_, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0) break;
-      close(fd_);
-      fd_ = -1;
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    } while (Clock::now() < deadline);
+  explicit Window(const std::string& path) : fd_(dial(path)) {
     EXPECT_EQ(fd_ >= 0, true);
     EXPECT_EQ(waitFor([&] { return terminal != nullptr; }), true);
   }
@@ -61,8 +65,9 @@ class Window {
     return x;
   }
 
-  bool waitFor(const std::function<bool()>& done) {
-    const auto deadline = Clock::now() + std::chrono::seconds(5);
+  bool waitFor(const std::function<bool()>& done,
+               Clock::duration patience = std::chrono::seconds(5)) {
+    const auto deadline = Clock::now() + patience;
     while (!done()) {
       if (Clock::now() > deadline) return false;
       pollfd fd{fd_, POLLIN, 0};
@@ -152,6 +157,49 @@ void endsWithTheWindow(const char* host) {
   EXPECT_EQ(session.gone(), true);
 }
 
+// Hord ends a terminal it will not bring back by saying so and
+// hanging up, which can happen before the host has even taken the
+// call.
+void endsWhenToldBeforeAnswering(const char* host) {
+  Session session(host, "e");
+  {
+    Window window(session.path);
+    EXPECT_EQ(window.waitFor([&] { return window.cursorColumn() == 5; }), true);
+    window.send(Frame::Keep, "\1");
+  }
+  kill(session.pid, SIGSTOP);
+  int status = 0;
+  EXPECT_EQ(waitpid(session.pid, &status, WUNTRACED), session.pid);
+  const int fd = dial(session.path);
+  std::string end;
+  appendFrame(end, Frame::End, {});
+  const auto sent = ::write(fd, end.data(), end.size());
+  EXPECT_EQ(sent, static_cast<ssize_t>(end.size()));
+  close(fd);
+  kill(session.pid, SIGCONT);
+  EXPECT_EQ(session.gone(), true);
+  EXPECT_EQ(access(session.path.c_str(), F_OK), -1);
+}
+
+// A busy terminal is being written to when its tab is closed, so the
+// hang-up can come between the host's poll and its write.
+void endsWhenToldWhileBusy(const char* host) {
+  int lost = 0;
+  for (int round = 0; round < 40; ++round) {
+    Session session(host, "y", {"sh", "-c", "exec yes"});
+    {
+      Window window(session.path);
+      window.send(Frame::Keep, "\1");
+      const auto busy = std::chrono::milliseconds(100);
+      window.waitFor([] { return false; }, busy);
+      window.send(Frame::End, {});
+    }
+    const bool ended = session.gone();
+    if (!ended || access(session.path.c_str(), F_OK) == 0) ++lost;
+  }
+  EXPECT_EQ(lost, 0);
+}
+
 void leavesRoomForItsReplacement(const char* host) {
   Session session(host, "c", {"sh", "-c", "trap '' HUP; echo ready; sleep 1"});
   {
@@ -199,6 +247,8 @@ int main(int, char** argv) {
   survivesTheWindow(argv[1]);
   leavesRoomForItsReplacement(argv[1]);
   endsWithTheWindow(argv[1]);
+  endsWhenToldBeforeAnswering(argv[1]);
+  endsWhenToldWhileBusy(argv[1]);
   carriesHeavyOutput(argv[1]);
   for (const auto& [shell, command] : std::vector<std::pair<std::string, const char*>>{
            {"bash", "export PS1='far> '; exec bash --norc --noprofile"},
