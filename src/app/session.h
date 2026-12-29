@@ -70,6 +70,8 @@ class Session : public QObject {
   void report(const QByteArray& bytes);
   void resize(const hord::Size& size);
   void close();
+  // Ends what was left running for it, if anything was, without showing it.
+  void end();
   void leaveRunning();
   // Whether it is the one in front, and whether it is in the window at all.
   void setCurrent(bool current, bool shown);

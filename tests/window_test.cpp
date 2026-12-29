@@ -1012,7 +1012,6 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       app.workspace.newProject("Web");
       app.workspace.setProjectColour(5);
       app.workspace.newProject("Mail");
-      app.settings.setKeepRunning(true);
       app.workspace.closeProject(0);
       QCOMPARE(names(app), "Web 1, Mail 1");
       app.workspace.startWithTheseProjects();
@@ -1026,15 +1025,11 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       QTest::qWait(50);
     }
     {
-      // Mail was not chosen, but its terminal was left running.
       App app;
-      QCOMPARE(names(app), "Web 0, Notes 0, Mail 1");
+      QCOMPARE(names(app), "Web 0, Notes 0");
       QCOMPARE(app.workspace.projects()[0].colour, 5);
       QCOMPARE(app.workspace.projects()[1].folder, home_.path());
-      app.settings.setKeepRunning(false);
       app.settings.setOpens("home");
-      QTRY_VERIFY(app.workspace.projects()[2].sessions[0]->terminal());
-      QTest::qWait(50);
     }
     App app;
     QCOMPARE(names(app), "Home 1");
@@ -1074,8 +1069,13 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
   void holdsToCloseAndQuit() {
     App app;
     QTRY_VERIFY(app.atPrompt());
-    app.settings.setHoldToClose(true);
-    app.settings.setHoldToQuit(true);
+    // The switches from before there was a choice still count.
+    QCOMPARE(app.settings.closeTerminal(), "press");
+    QCOMPARE(app.settings.closeHord(), "press");
+    const auto keys = QKeySequence(app.settings.menuShortcut("close-terminal")).toString(QKeySequence::NativeText);
+    QCOMPARE(Preferences(&app.settings, &app.workspace).options("close-terminal").value(1).toList().value(1).toString(), "Double press " + keys);
+    app.settings.setCloseTerminal("hold");
+    app.settings.setCloseHord("hold");
     app.workspace.newShell();
     app.workspace.newShell();
     const auto left = [&] { return app.workspace.projects()[0].sessions.size(); };
@@ -1112,7 +1112,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(left(), 1u);
 
     // Each of the two has a setting of its own.
-    app.settings.setHoldToClose(false);
+    app.settings.setCloseTerminal("press");
     app.workspace.newShell();
     app.key(Qt::Key_W, kMod);
     QCOMPARE(left(), 1u);
@@ -1124,6 +1124,60 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(quits.size(), 0);
     QTRY_COMPARE(quits.size(), 1);
     QTest::keyRelease(app.window, Qt::Key_Q, kMod);
+
+    // Pressed once, it only says what to do. Pressed again soon, it acts.
+    app.settings.setCloseTerminal("double");
+    app.workspace.newShell();
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 2u);
+    QVERIFY(message->isVisible());
+    app.shot("16-double");
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 1u);
+    QVERIFY(!message->isVisible());
+    app.workspace.newShell();
+    app.key(Qt::Key_W, kMod);
+    QTest::qWait(1000);
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 2u);
+    app.key(Qt::Key_W, kMod);
+    QCOMPARE(left(), 1u);
+
+    app.settings.setCloseHord("double");
+    app.key(Qt::Key_Q, kMod);
+    QVERIFY(message->isVisible());
+    QCOMPARE(quits.size(), 1);
+    app.key(Qt::Key_Q, kMod);
+    QCOMPARE(quits.size(), 2);
+  }
+
+  void keepsTerminalsOnlyWhenRestoringThem() {
+    const auto running = [this] { return QDir(home_.path() + "/run").entryList(QDir::System | QDir::Files).size(); };
+    {
+      App app;
+      app.settings.setKeepRunning(true);
+      QTRY_VERIFY(app.atPrompt());
+      app.settings.setOpens("projects");
+      QVERIFY(!app.settings.keepRunning());
+      QTest::qWait(50);
+    }
+    QTRY_COMPARE(running(), 0);
+    {
+      App app;
+      QVERIFY(!app.workspace.current());
+      app.settings.setOpens("terminals");
+      QVERIFY(app.settings.keepRunning());
+      app.key(Qt::Key_Return);
+      QTRY_VERIFY(app.atPrompt());
+      QTest::qWait(50);
+    }
+    QCOMPARE(running(), 1);
+    // Left running, then not to be brought back.
+    writeFile(home_.path() + "/settings.json", R"({"opens": "projects", "keepRunning": true})");
+    App app;
+    QCOMPARE(app.workspace.projectCount(), 1);
+    QVERIFY(!app.workspace.current());
+    QTRY_COMPARE(running(), 0);
   }
 
   void endsKeptTerminalsNobodyOpened() {
@@ -1138,7 +1192,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
       QTest::qWait(50);
     }
     QCOMPARE(running(), 2);
-    writeFile(home_.path() + "/settings.json", "{}");
+    writeFile(home_.path() + "/settings.json", R"({"opens": "terminals"})");
     {
       App app;
       auto* other = app.workspace.projects()[0].sessions[1].get();
@@ -1233,16 +1287,22 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     };
 
     // General, then Appearance.
-    app.settings.setOpens("home");
+    app.settings.setOpens("projects");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
-    QCOMPARE(app.settings.opens(), "projects");
+    QCOMPARE(app.settings.opens(), "terminals");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QCOMPARE(app.settings.window(), "maximised");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QVERIFY(app.settings.keepRunning());
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.closeTerminal(), "double");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.closeHord(), "double");
     app.settings.setKeepRunning(false);
     const auto open = [&](const char* page) { QMetaObject::invokeMethod(window, "open", QVariant(page)); };
     open("general");

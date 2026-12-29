@@ -1,12 +1,17 @@
 #include "app/hold.h"
 
+#include <algorithm>
+
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QStyleHints>
 
 
 namespace {
 
 constexpr int kReadFor = 2000;
+// A key is slower to press twice than a mouse button.
+constexpr int kLeastAgain = 600;
 
 bool native() { return QGuiApplication::platformName() == "cocoa"; }
 
@@ -24,6 +29,7 @@ Hold::Hold(QObject* parent) : QObject(parent) {
     emit changed();
     emit held(action);
   });
+  again_.setSingleShot(true);
   forget_.setSingleShot(true);
   forget_.setInterval(kReadFor);
   connect(&forget_, &QTimer::timeout, this, [this] {
@@ -53,9 +59,28 @@ bool Hold::takes(const QString& action) {
   const auto now = press();
   if (!now || !now->shortcut) return false;
   if (now->repeated || holding()) return true;
-  if (action == "quit" ? !settings_->holdToQuit() : !settings_->holdToClose()) return false;
+  const auto way = action == "quit" ? settings_->closeHord() : settings_->closeTerminal();
+  if (way == "double") {
+    if (again_.isActive() && action_ == action && key_ == now->key) {
+      again_.stop();
+      forget_.stop();
+      action_.clear();
+      emit changed();
+      return false;
+    }
+    key_ = now->key;
+    action_ = action;
+    twice_ = true;
+    again_.start(std::max(QGuiApplication::styleHints()->mouseDoubleClickInterval(), kLeastAgain));
+    forget_.start();
+    emit changed();
+    return true;
+  }
+  if (way != "hold") return false;
   key_ = now->key;
   action_ = action;
+  twice_ = false;
+  again_.stop();
   forget_.stop();
   finish_.start();
 #ifdef Q_OS_MACOS

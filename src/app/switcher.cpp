@@ -126,7 +126,11 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     return;
   }
   if (choice_ == "keep-running") {
-    add({{}, tr("Keep running after Hord closes"), {}, tick(settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(true); }});
+    // Kept terminals are only worth anything when they come back.
+    add({{}, tr("Keep running after Hord closes"), {}, tick(settings_->keepRunning()), -1, [this] {
+      settings_->setOpens("terminals");
+      settings_->setKeepRunning(true);
+    }});
     add({{}, tr("End when Hord closes"), {}, tick(!settings_->keepRunning()), -1, [this] { settings_->setKeepRunning(false); }});
     return;
   }

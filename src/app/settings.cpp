@@ -506,6 +506,11 @@ QVariantMap Settings::glass() const {
   return result;
 }
 
+// Before there was a choice, a switch said whether to hold.
+QString Settings::closing(const QString& key, const QString& before) const {
+  return value(key, value(before, true).toBool() ? "hold" : "press").toString();
+}
+
 QString Settings::cursorTrail() const {
   const auto style = value("cursorTrail", "off").toString();
   // Before there were styles, this was the length.

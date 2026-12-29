@@ -269,6 +269,11 @@ void Session::close() {
   QFile::remove(historyPath());
 }
 
+void Session::end() {
+  socket_.connectToServer(socketPath());
+  if (socket_.waitForConnected(kConnectInterval)) close();
+}
+
 void Session::receive() {
   const QByteArray bytes = socket_.readAll();
   const bool ok = reader_.feed({bytes.constData(), static_cast<size_t>(bytes.size())},

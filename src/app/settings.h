@@ -119,7 +119,8 @@ class Settings : public QObject {
   static const QStringList& projectColourIds();
   QString keymapName() const;
   void setKeymapName(const QString& name) { set("keymap", name); }
-  bool keepRunning() const { return value("keepRunning", false).toBool(); }
+  // Only terminals that come back when Hord opens are worth keeping.
+  bool keepRunning() const { return opens() == "terminals" && value("keepRunning", false).toBool(); }
   void setKeepRunning(bool keep) { set("keepRunning", keep); }
   // "home", "projects", "terminals" or "chosen".
   QString opens() const { return value("opens", "projects").toString(); }
@@ -130,10 +131,11 @@ class Settings : public QObject {
   // The projects to open when that is "chosen".
   QJsonArray startProjects() const { return value("startProjects", QJsonArray()).toArray(); }
   void setStartProjects(const QJsonArray& projects) { set("startProjects", projects); }
-  bool holdToQuit() const { return value("holdToQuit", true).toBool(); }
-  void setHoldToQuit(bool hold) { set("holdToQuit", hold); }
-  bool holdToClose() const { return value("holdToClose", true).toBool(); }
-  void setHoldToClose(bool hold) { set("holdToClose", hold); }
+  // "press", "double" or "hold".
+  QString closeTerminal() const { return closing("closeTerminal", "holdToClose"); }
+  void setCloseTerminal(const QString& way) { set("closeTerminal", way); }
+  QString closeHord() const { return closing("closeHord", "holdToQuit"); }
+  void setCloseHord(const QString& way) { set("closeHord", way); }
   bool markCommands() const { return value("markCommands", true).toBool(); }
   void setMarkCommands(bool mark) { set("markCommands", mark); }
   // The hosts whose shells are asked to mark commands too: what follows "ssh",
@@ -225,6 +227,7 @@ class Settings : public QObject {
  private:
   QJsonValue value(const QString& key, const QJsonValue& fallback) const;
   void set(const QString& key, const QJsonValue& value);
+  QString closing(const QString& key, const QString& before) const;
   void setHostSources(const QList<HostSource>& sources);
   void setMacros(const QList<Macro>& macros);
   void setStatusParts(const QList<StatusPart>& parts);
