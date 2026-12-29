@@ -1,6 +1,10 @@
 #import <AppKit/AppKit.h>
 
 #include <algorithm>
+#include <memory>
+
+#include <QQuickItem>
+#include <QQuickView>
 
 #include "app/logos.h"
 #include "app/preferences.h"
@@ -461,7 +465,7 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
   _search = [NSSearchField new];
   _search.delegate = self;
   _search.placeholderString = text("Find a shortcut");
-  _table = tableWithColumns(@[ text("Action"), text("Any Time"), text("Command Mode") ], self);
+  _table = tableWithColumns(@[ text("Action"), text("Keys") ], self);
   _table.accessibilityLabel = text("Shortcuts");
   _table.target = self;
   _table.doubleAction = @selector(change);
@@ -492,7 +496,7 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
   NSInteger row = 0;
   for (const auto& entry : _settings->shortcuts()) {
     const auto map = entry.toMap();
-    const auto all = (map["label"].toString() + " " + map["keys"].toString() + " " + map["commandKeys"].toString()).toLower();
+    const auto all = (map["label"].toString() + " " + map["keys"].toString()).toLower();
     if (!std::all_of(words.begin(), words.end(), [&](const QString& word) { return all.contains(word); })) continue;
     if (map["id"] == before) row = _rows.size();
     _rows.append(entry);
@@ -513,7 +517,7 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
   const auto map = _rows[row].toMap();
   const NSUInteger at = [table.tableColumns indexOfObject:column];
   const bool pressing = self.recording && row == table.selectedRow;
-  NSString* value = at == 0 ? map["label"].toString().toNSString() : at == 2 ? map["commandKeys"].toString().toNSString() : pressing ? text("Press keys") : map["keys"].toString().toNSString();
+  NSString* value = at == 0 ? map["label"].toString().toNSString() : pressing ? text("Press keys") : map["keys"].toString().toNSString();
   NSTableCellView* view = cell(table, column, value);
   const bool strong = at == 1 && (pressing || map["changed"].toBool());
   view.textField.font = strong ? [NSFont boldSystemFontOfSize:NSFont.systemFontSize] : [NSFont systemFontOfSize:NSFont.systemFontSize];
@@ -589,6 +593,7 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
   Settings* _settings;
   NSMutableArray* _controls;
   NSGridView* _grid;
+  std::unique_ptr<QQuickView> _sample;
   // Whether the number field in use holds something not yet applied.
   BOOL _typed;
 }
@@ -669,6 +674,30 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
         [self addChildViewController:list];
         control = list.view;
         wide = YES;
+        break;
+      }
+      case Preferences::Preview: {
+        // The same drawing as in the terminal, in a Qt view of its own.
+        _sample = std::make_unique<QQuickView>();
+        _sample->setInitialProperties({{"settings", QVariant::fromValue(_settings)}});
+        _sample->setResizeMode(QQuickView::SizeRootObjectToView);
+        _sample->loadFromModule("Hord", "CursorSample");
+        NSView* sample = (__bridge NSView*)reinterpret_cast<void*>(_sample->winId());
+        NSLayoutConstraint* width = [sample.widthAnchor constraintEqualToConstant:0];
+        NSLayoutConstraint* height = [sample.heightAnchor constraintEqualToConstant:0];
+        [NSLayoutConstraint activateConstraints:@[ width, height ]];
+        // Beside its label, with very large text it shows what fits.
+        QQuickItem* root = _sample->rootObject();
+        const auto fit = [root, width, height] {
+          width.constant = std::min<CGFloat>(root->implicitWidth(), 360);
+          height.constant = root->implicitHeight();
+        };
+        fit();
+        QObject::connect(root, &QQuickItem::implicitWidthChanged, root, fit);
+        QObject::connect(root, &QQuickItem::implicitHeightChanged, root, fit);
+        _sample->show();
+        control = sample;
+        named = YES;
         break;
       }
       case Preferences::Shortcuts: {

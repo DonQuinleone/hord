@@ -167,7 +167,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
   static const QRegularExpression numbered("^(terminal|project)-\\d$");
   for (const auto& entry : Keymap::actions()) {
     const QString id = entry.id;
-    if (id == "search" || id == "new-shell" || id == "terminal-mode" || id == "extend" || id == "send-prefix" || numbered.match(id).hasMatch()) continue;
+    if (id == "search" || id == "new-shell" || id == "extend" || id == "send-prefix" || numbered.match(id).hasMatch()) continue;
     add({tr("Actions"), tr(entry.label), {}, settings_->keymap().shortcut(id), -1, [=, this] { emit action(id); }});
   }
 }

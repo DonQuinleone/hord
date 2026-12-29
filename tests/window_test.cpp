@@ -13,6 +13,7 @@
 
 #include <unistd.h>
 
+#include "app/cursortrail.h"
 #include "app/hosts.h"
 #include "app/logos.h"
 #include "app/keymap.h"
@@ -432,26 +433,57 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.key(Qt::Key_Up, kMod);
   }
 
+  void trailsFollowJumpsOnly() {
+    const QSizeF cell(10, 20);
+    for (const QString style : {"smear", "comet", "sparks", "echo", "ripple"}) {
+      CursorTrail trail;
+      double now = 0;
+      const auto at = [&](int column, int line) {
+        trail.follow(QRectF(QPointF(column * cell.width(), line * cell.height()), cell), cell, style, false, now);
+        now += 0.016;
+      };
+      for (int column = 0; column < 20; ++column) at(column, 0);
+      QVERIFY2(trail.triangles().empty(), qPrintable(style));
+      at(19, 10);
+      QVERIFY2(!trail.triangles().empty() && trail.moving(), qPrintable(style));
+      for (int i = 0; i < 200; ++i) at(19, 10);
+      QVERIFY2(trail.triangles().empty() && !trail.moving(), qPrintable(style));
+    }
+  }
+
+  void readsCursorSettings() {
+    writeFile(home_.path() + "/settings.json", R"({"cursorTrail": "long", "cursorColour": "pink"})");
+    Settings settings;
+    settings.load();
+    QCOMPARE(settings.cursorTrail(), "smear");
+    QCOMPARE(settings.cursorTrailLength(), "long");
+    QCOMPARE(settings.terminalColours().cursor.r, QColor(settings.projectColours()[4].toString()).red());
+    settings.setCursorColour("#123456");
+    QCOMPARE(settings.terminalColours().cursor.b, 0x56);
+    QCOMPARE(cursorLight("blink", 0.6, 1).level, 0);
+    QCOMPARE(cursorLight("glow", 0, 1).glow, 0);
+    QVERIFY(cursorLight("pulse", 0.75, 1).level > 0.2);
+  }
+
   void hasVimKeys() {
     App app;
     QTRY_VERIFY(app.atPrompt());
     app.settings.setKeymapName("vim");
-    app.run("echo one");
-    app.run("echo two");
-    app.run("echo three");
-    app.key(Qt::Key_Space, kCtrl | Qt::ShiftModifier);
-    QVERIFY(app.view->commandMode());
-    app.type("k");
-    QCOMPARE(app.view->first(), 1);
-    app.type("gg");
-    QCOMPARE(app.view->first(), 0);
-    app.type("vj");
-    QCOMPARE(app.view->last(), 1);
-    app.type("y");
-    QCOMPARE(QGuiApplication::clipboard()->text(), "far> echo one\none\nfar> echo two\ntwo");
-    QVERIFY(!app.view->commandMode());
-    // None of that reached the shell.
-    QCOMPARE(app.cursor(), 5);
+    // Keys in the set's chords still reach the program on their own.
+    app.type("ls");
+    QTRY_COMPARE(app.cursor(), 7);
+    auto* first = app.workspace.current();
+    app.key(Qt::Key_W, kCtrl);
+    app.type("s");
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.workspace.panes().size(), 2);
+    QVERIFY(app.workspace.current() != first);
+    // The prefix twice is the program's.
+    app.type("ab cd");
+    QTRY_COMPARE(app.cursor(), 10);
+    app.key(Qt::Key_W, kCtrl);
+    app.key(Qt::Key_W, kCtrl);
+    QTRY_COMPARE(app.cursor(), 8);
   }
 
   void choosesFromTheCommandList() {
@@ -1220,10 +1252,19 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.settings.cursor(), "bar");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorColour(), "teal");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
     QCOMPARE(app.settings.cursorBlink(), "on");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
-    QCOMPARE(app.settings.cursorTrail(), "short");
+    QCOMPARE(app.settings.cursorAnimation(), "fade");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorTrail(), "smear");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QCOMPARE(app.settings.cursorTrailLength(), "long");
     press(Qt::Key_Tab);
     press(Qt::Key_Space);
     QVERIFY(!app.settings.markCommands());
@@ -1726,7 +1767,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       QTest::qWait(50);
       about->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/12-about-" + theme + ".png");
       about->close();
-      app.view->run("terminal-mode");
+      app.key(Qt::Key_Escape);
       app.shot("9-window-" + theme);
     }
     writeFile(home_.path() + "/.git", "gitdir: git\n");
@@ -1750,7 +1791,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.settings.setShowStatusBar(false);
       app.shot("16-status-hidden-" + theme);
       app.settings.setShowStatusBar(true);
-      app.view->run("terminal-mode");
+      app.key(Qt::Key_Escape);
       QTest::qWait(700);
     }
     app.settings.setTheme("dark");
@@ -1791,13 +1832,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       keymap.load(set, {});
       QCOMPARE(keymap.problems().join("; "), QString());
       QVERIFY(!keymap.shortcut("copy").isEmpty());
-      QVERIFY(!keymap.shortcut("command-mode").isEmpty());
     }
-    Keymap vim;
-    vim.load("vim", {});
-    QCOMPARE(vim.shortcut("previous-command", Keymap::CommandMode), "k");
-    QCOMPARE(vim.shortcut("extend-previous", Keymap::CommandMode), "K");
-    QVERIFY(vim.shortcuts("first-command", Keymap::CommandMode).contains("g g"));
     Keymap keymap;
     keymap.load("standard", QJsonObject{{"terminal", QJsonObject{{"Mod+K", QJsonValue()}, {"Mod+P", "search"}, {"Mod+Nope", "copy"}, {"F1", "fly"}}}});
     QCOMPARE(keymap.problems().size(), 2);

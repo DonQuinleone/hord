@@ -16,9 +16,7 @@
 #include <QMimeData>
 #include <QQuickWindow>
 #include <QRegularExpression>
-#include <QSGGeometryNode>
 #include <QSGImageNode>
-#include <QSGVertexColorMaterial>
 #include <QStandardPaths>
 #include <QStyleHints>
 #include <QUrl>
@@ -52,6 +50,8 @@ Colour colour(GhosttyColorRgb c) { return {c.r, c.g, c.b, 255}; }
 
 Colour colour(const QColor& c) { return {uint8_t(c.red()), uint8_t(c.green()), uint8_t(c.blue()), 255}; }
 
+double seconds() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
+
 Colour blend(Colour a, Colour b, qreal amount) {
   for (int i = 0; i < 4; ++i) a[i] = uint8_t(std::lround(a[i] + (b[i] - a[i]) * amount));
   return a;
@@ -60,34 +60,6 @@ Colour blend(Colour a, Colour b, qreal amount) {
 int lineCountOf(const hord::Terminal& terminal, size_t command) {
   const auto output = terminal.output(command);
   return output.empty() ? 0 : int(std::count(output.begin(), output.end(), '\n')) + 1;
-}
-
-struct TrailPoint {
-  QPointF at;
-  uint8_t alpha;
-};
-
-// The points around the outside, in order.
-std::vector<TrailPoint> hull(std::vector<TrailPoint> points) {
-  std::sort(points.begin(), points.end(), [](const TrailPoint& a, const TrailPoint& b) {
-    return a.at.x() < b.at.x() || (a.at.x() == b.at.x() && a.at.y() < b.at.y());
-  });
-  std::vector<TrailPoint> result;
-  const auto side = [&](size_t from) {
-    for (const auto& point : points) {
-      while (result.size() >= from + 2) {
-        const QPointF a = result[result.size() - 2].at, b = result.back().at - a, c = point.at - a;
-        if (b.x() * c.y() - b.y() * c.x() > 0) break;
-        result.pop_back();
-      }
-      result.push_back(point);
-    }
-    result.pop_back();
-  };
-  side(0);
-  std::reverse(points.begin(), points.end());
-  side(result.size());
-  return result;
 }
 
 void clear(QSGNode* node) {
@@ -217,10 +189,7 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   connect(&glow_, &QVariantAnimation::valueChanged, this, &TerminalView::redraw);
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
-  connect(&blink_, &QTimer::timeout, this, [this] {
-    blinkedOff_ = !blinkedOff_;
-    update();
-  });
+  connect(&blink_, &QTimer::timeout, this, &QQuickItem::update);
 }
 
 TerminalView::~TerminalView() {
@@ -248,7 +217,7 @@ void TerminalView::setSession(Session* session) {
   hold_.stop();
   kept_ = false;
   copies_.clear();
-  tail_.reset();
+  trail_.reset();
   glow_.stop();
   aim({});
   if (session) {
@@ -295,7 +264,7 @@ void TerminalView::measure() {
   font_.setStyleStrategy(QFont::NoSubpixelAntialias);
   const QFontMetricsF metrics(font_);
   cell_ = {std::max(1, pixels(metrics.horizontalAdvance('M'))), std::max(1, int(std::ceil((metrics.ascent() + metrics.descent()) * ratio_)))};
-  tail_.reset();
+  trail_.reset();
   cellWidth_ = cell_.width() / ratio_;
   cellHeight_ = cell_.height() / ratio_;
 
@@ -311,8 +280,11 @@ void TerminalView::redraw() {
 }
 
 void TerminalView::showCursor() {
-  if (std::exchange(blinkedOff_, false)) update();
-  if (blink_.isActive()) blink_.start();
+  litAt_ = seconds();
+  if (blink_.isActive()) {
+    blink_.start();
+    update();
+  }
 }
 
 void TerminalView::refresh() {
@@ -575,7 +547,6 @@ void TerminalView::step(int by, bool extend) {
 }
 
 void TerminalView::leaveSelection() {
-  commandMode_ = false;
   extending_ = false;
   first_ = last_ = anchor_ = -1;
   if (settings_) settings_->keymap().reset();
@@ -633,10 +604,6 @@ void TerminalView::copy(bool withCommand) {
     glowLast_ = last;
     glow_.setDuration(kGlowFor * settings_->motion());
     glow_.start();
-  }
-  if (commandMode_ && first_ >= 0) {
-    leaveSelection();
-    scrollToPrompt();
   }
 }
 
@@ -700,23 +667,13 @@ bool TerminalView::run(const QString& id) {
   else if (id == "copy-with-command") copy(true);
   else if (id == "paste") paste(pasted(QGuiApplication::clipboard()->mimeData()));
   else if (id == "paste-anyway") paste(std::exchange(unsafe_, {}), true);
-  else if (id == "command-mode") {
-    commandMode_ = true;
-    if (first_ < 0 && commandCount() > 0) showCommand(commandCount() - 1);
-    emit selectionChanged();
-  } else if (id == "terminal-mode") {
-    leaveSelection();
-    clearTextSelection();
-    scrollToPrompt();
-  } else if (id == "page-up") scrollBy(-std::max(1, lines_ - 1));
+  else if (id == "page-up") scrollBy(-std::max(1, lines_ - 1));
   else if (id == "page-down") scrollBy(std::max(1, lines_ - 1));
   else if (id == "half-page-up") scrollBy(-std::max(1, lines_ / 2));
   else if (id == "half-page-down") scrollBy(std::max(1, lines_ / 2));
   else if (id == "top") scrollTo(0);
   else if (id == "bottom") scrollTo(std::numeric_limits<qint64>::max());
-  else if (id == "send-prefix") {
-    if (session_) session_->send("\x02");
-  } else return false;
+  else return false;
   return true;
 }
 
@@ -746,15 +703,20 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
   aim(event->modifiers() | modifierOf(event->key()));
   if (!settings_) return;
   showCursor();
-  // Without a mode, a jump is left by typing or with Escape.
-  if (!commandMode_ && first_ >= 0 && event->key() == Qt::Key_Escape) return void(run("terminal-mode"));
-  const auto match = settings_->keymap().press(*event, commandMode_ ? Keymap::CommandMode : Keymap::TerminalMode);
-  if (!match.action.isEmpty()) {
+  // A jump is left by typing or with Escape.
+  if (first_ >= 0 && event->key() == Qt::Key_Escape) {
+    leaveSelection();
+    clearTextSelection();
+    return scrollToPrompt();
+  }
+  const auto match = settings_->keymap().press(*event);
+  // The prefix pressed twice goes to the program, so it falls through.
+  if (!match.action.isEmpty() && match.action != "send-prefix") {
     if (!run(match.action)) emit action(match.action);
     return;
   }
   if (!match.pending && !session_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) return emit action("new-shell");
-  if (match.pending || commandMode_ || !session_) return;
+  if (match.pending || !session_) return;
   if (session_->ended()) {
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) session_->send("\r");
     return;
@@ -772,13 +734,13 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
 void TerminalView::keyReleaseEvent(QKeyEvent* event) {
   event->accept();
   aim(event->modifiers() & ~modifierOf(event->key()));
-  if (commandMode_ || !handle() || event->isAutoRepeat()) return;
+  if (!handle() || event->isAutoRepeat()) return;
   const auto bytes = keys_.encode(handle(), *event, true, settings_->optionAsAlt());
   if (!bytes.isEmpty()) session_->report(bytes);
 }
 
 void TerminalView::inputMethodEvent(QInputMethodEvent* event) {
-  if (!commandMode_ && session_ && !event->commitString().isEmpty()) {
+  if (session_ && !event->commitString().isEmpty()) {
     leaveSelection();
     scrollToPrompt();
     session_->send(event->commitString().toUtf8());
@@ -1072,6 +1034,9 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
 
   if (!hold_.isActive() || copies_.empty()) capture();
   kept_ = false;
+  const int flash = QGuiApplication::styleHints()->cursorFlashTime();
+  const double period = (flash > 0 ? flash : kBlinkTime) / 1000.0;
+  light_ = blink_.isActive() ? cursorLight(settings_->cursorAnimation(), seconds() - litAt_, period) : CursorLight{};
   GhosttyRenderStateColors theme{};
   theme.size = sizeof theme;
   GhosttyRenderStateCursor cursor{};
@@ -1128,24 +1093,26 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
   drawCursor(scene, theme, cursor);
 
   const auto when = settings_->cursorBlink();
-  const bool blinks = cursor.visible && hasActiveFocus() && !commandMode_ && !session_->ended() && (when == "on" || (when != "off" && cursor.blinking));
-  if (blinks != blink_.isActive()) {
-    QMetaObject::invokeMethod(this, [this, blinks] {
-      const int time = QGuiApplication::styleHints()->cursorFlashTime();
-      if (blinks) blink_.start((time > 0 ? time : kBlinkTime) / 2);
+  const bool blinks = cursor.visible && hasActiveFocus() && !session_->ended() && (when == "on" || (when != "off" && cursor.blinking));
+  // A blink changes twice a period, and the others all the time.
+  const int every = settings_->cursorAnimation() == "blink" ? int(period * 500) : 33;
+  if (blinks != blink_.isActive() || (blinks && blink_.interval() != every)) {
+    QMetaObject::invokeMethod(this, [this, blinks, every] {
+      if (blinks) blink_.start(every);
       else blink_.stop();
       showCursor();
+      update();
     }, Qt::QueuedConnection);
   }
   return scene;
 }
 
 bool TerminalView::cursorShown(const GhosttyRenderStateCursor& cursor) const {
-  return cursor.visible && cursor.viewport_has_value && !session_->ended() && !blinkedOff_;
+  return cursor.visible && cursor.viewport_has_value && !session_->ended() && light_.level > 0;
 }
 
 bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
-  return cursorShown(cursor) && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
+  return cursorShown(cursor) && hasActiveFocus() && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
 }
 
 void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
@@ -1236,7 +1203,7 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fore = blend(fore, back[3] ? back : ground, 0.4);
       if (hasSelection && x >= selection.start_x && x <= selection.end_x) back = marked;
-      if (solid && line == cursorRow && x == cursor.viewport_x) fore = ground;
+      if (solid && line == cursorRow && x == cursor.viewport_x) fore = blend(fore, ground, light_.level);
       if (back != backColour) {
         endBack(x);
         backColour = back;
@@ -1263,73 +1230,35 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
     }
     endBack(columns);
     if (solid && line == cursorRow) {
-      fill(left + cursor.viewport_x * cell_.width(), cell_.width(), theme.cursor_has_value ? colour(theme.cursor) : ink);
+      fill(left + cursor.viewport_x * cell_.width(), cell_.width(), blend({}, theme.cursor_has_value ? colour(theme.cursor) : ink, light_.level));
     }
   }
   scene->cursorRow = cursorRow;
 }
 
 void TerminalView::drawTrail(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
-  const auto length = settings_->cursorTrail();
-  if ((length != "short" && length != "long") || window()->rendererInterface()->graphicsApi() == QSGRendererInterface::Software) {
-    tail_.reset();
-    return clear(scene->trail);
-  }
+  const auto style = settings_->cursorTrail();
+  const bool drawn = window()->rendererInterface()->graphicsApi() != QSGRendererInterface::Software;
   // Where the cursor was last seen is where the trail starts, even if the
   // program hides it on the way.
-  if (!cursorShown(cursor)) return clear(scene->trail);
+  if (!drawn || !cursorShown(cursor)) {
+    if (!drawn || style == "off") trail_.reset();
+    return clear(scene->trail);
+  }
 
   const int width = cell_.width(), height = cell_.height(), line = std::max(pixels(2), width / 8);
   const QPointF at(pixels(kPadding + kBar) + cursor.viewport_x * width, pixels(kPadding) + cursor.viewport_y * height);
   const QRectF shape = cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR         ? QRectF(at, QSizeF(line, height))
                        : cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE ? QRectF(at + QPointF(0, height - line), QSizeF(width, line))
                                                                                : QRectF(at, QSizeF(width, height));
-  const auto settle = [&] {
-    tail_ = shape.center();
-    trailing_ = false;
-    clear(scene->trail);
-  };
-  if (!tail_ || !hasActiveFocus() || commandMode_) return settle();
-  const QPointF jump = shape.center() - *tail_;
-  const bool typing = std::abs(jump.x()) < 2.5 * width && std::abs(jump.y()) < 0.5 * height;
-  if (!trailing_ && typing) return settle();
-
-  const auto now = std::chrono::steady_clock::now();
-  const double passed = trailing_ ? std::min(std::chrono::duration<double>(now - tailMoved_).count(), 0.05) : 0;
-  tailMoved_ = now;
-  *tail_ += jump * (1 - std::exp(-passed / (length == "short" ? 0.05 : 0.12)));
-  const QPointF left = shape.center() - *tail_;
-  trailing_ = std::hypot(left.x(), left.y()) > width / 2.0;
-  if (!trailing_) return settle();
-
-  // From the cursor to a smaller copy of it where the tail is, fading out.
-  std::vector<TrailPoint> points;
-  const QRectF end(*tail_ - QPointF(shape.width(), shape.height()) / 4, shape.size() / 2);
-  for (const auto& corner : {shape.topLeft(), shape.topRight(), shape.bottomRight(), shape.bottomLeft()}) points.push_back({corner, 170});
-  for (const auto& corner : {end.topLeft(), end.topRight(), end.bottomRight(), end.bottomLeft()}) points.push_back({corner, 0});
-  const auto outline = hull(std::move(points));
-
-  auto* node = static_cast<QSGGeometryNode*>(scene->trail->firstChild());
-  if (!node) {
-    node = new QSGGeometryNode;
-    auto* geometry = new QSGGeometry(QSGGeometry::defaultAttributes_ColoredPoint2D(), 0);
-    geometry->setDrawingMode(QSGGeometry::DrawTriangles);
-    node->setGeometry(geometry);
-    node->setMaterial(new QSGVertexColorMaterial);
-    node->setFlags(QSGNode::OwnsGeometry | QSGNode::OwnsMaterial);
-    scene->trail->appendChildNode(node);
-  }
+  if (style == "off") trail_.reset();
+  else if (!hasActiveFocus()) trail_.settle(shape);
+  else trail_.follow(shape, cell_, style, settings_->cursorTrailLength() == "long", seconds());
+  auto triangles = trail_.triangles();
+  if (light_.glow > 0) addHalo(triangles, shape, height * 0.45, float(0.45 * light_.glow));
   const auto value = theme.cursor_has_value ? theme.cursor : theme.foreground;
-  node->geometry()->allocate(3 * (int(outline.size()) - 2));
-  auto* vertex = node->geometry()->vertexDataAsColoredPoint2D();
-  for (size_t i = 2; i < outline.size(); ++i) {
-    for (const auto& point : {outline[0], outline[i - 1], outline[i]}) {
-      const auto part = [&](int colour) { return uint8_t(colour * point.alpha / 255); };
-      vertex++->set(float(point.at.x()), float(point.at.y()), part(value.r), part(value.g), part(value.b), point.alpha);
-    }
-  }
-  node->markDirty(QSGNode::DirtyGeometry);
-  QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
+  drawTriangles(scene->trail, triangles, QColor(value.r, value.g, value.b));
+  if (trail_.moving()) QMetaObject::invokeMethod(this, &QQuickItem::update, Qt::QueuedConnection);
 }
 
 void TerminalView::drawCursor(Scene* scene, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
@@ -1338,9 +1267,9 @@ void TerminalView::drawCursor(Scene* scene, const GhosttyRenderStateColors& them
     const int width = cell_.width(), height = cell_.height(), line = std::max(pixels(2), width / 8);
     const int x = pixels(kPadding + kBar) + cursor.viewport_x * width, y = pixels(kPadding) + cursor.viewport_y * height;
     const auto add = [&](int atX, int atY, int w, int h) {
-      quads.push_back({int16_t(x + atX), int16_t(y + atY), int16_t(w), int16_t(h), colour(theme.cursor_has_value ? theme.cursor : theme.foreground)});
+      quads.push_back({int16_t(x + atX), int16_t(y + atY), int16_t(w), int16_t(h), blend({}, colour(theme.cursor_has_value ? theme.cursor : theme.foreground), light_.level)});
     };
-    const bool active = hasActiveFocus() && !commandMode_;
+    const bool active = hasActiveFocus();
     if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR) {
       add(0, 0, line, height);
     } else if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) {

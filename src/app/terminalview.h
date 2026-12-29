@@ -13,6 +13,7 @@
 #include <QVariantAnimation>
 #include <QtQml/qqmlregistration.h>
 
+#include "app/cursortrail.h"
 #include "app/keys.h"
 #include "app/session.h"
 #include "app/settings.h"
@@ -23,7 +24,6 @@ class TerminalView : public QQuickItem {
   Q_PROPERTY(Session* session READ session WRITE setSession NOTIFY sessionChanged)
   Q_PROPERTY(Settings* settings READ settings WRITE setSettings NOTIFY settingsChanged)
   Q_PROPERTY(QColor accent MEMBER accent_ WRITE setAccent NOTIFY accentChanged)
-  Q_PROPERTY(bool commandMode READ commandMode NOTIFY selectionChanged)
   Q_PROPERTY(int commandCount READ commandCount NOTIFY selectionChanged)
   Q_PROPERTY(int first READ first NOTIFY selectionChanged)
   Q_PROPERTY(int last READ last NOTIFY selectionChanged)
@@ -42,7 +42,6 @@ class TerminalView : public QQuickItem {
   void setSettings(Settings* settings);
   void setAccent(const QColor& accent);
 
-  bool commandMode() const { return commandMode_; }
   int commandCount() const;
   int first() const { return first_; }
   int last() const { return last_; }
@@ -201,20 +200,18 @@ class TerminalView : public QQuickItem {
   std::optional<hord::Link> link_;
   // The address where the button went down.
   std::string pressed_;
-  bool blinkedOff_ = false;
+  // When the cursor was last kept on, in seconds, and how it looks now.
+  double litAt_ = 0;
+  CursorLight light_;
 
   QFont font_;
   // The size of a character in device pixels, and in the units Qt uses.
   QSize cell_;
   qreal ratio_ = 1, cellWidth_ = 1, cellHeight_ = 1;
   int columns_ = 0, lines_ = 0;
-  // The end of the trail in device pixels, and when it last moved.
-  std::optional<QPointF> tail_;
-  std::chrono::steady_clock::time_point tailMoved_;
-  bool trailing_ = false;
+  CursorTrail trail_;
   bool redraw_ = true;
 
-  bool commandMode_ = false;
   int first_ = -1, last_ = -1, anchor_ = -1;
   bool extending_ = false;
   bool dragging_ = false;
