@@ -23,6 +23,7 @@
 #include <QWheelEvent>
 
 #include "app/glyphs.h"
+#include "app/localmodel.h"
 #include "app/switcher.h"
 
 namespace {
@@ -577,8 +578,9 @@ void TerminalView::copyText(const QString& text) {
     QGuiApplication::clipboard()->setText(text);
     return emit message(copied);
   }
-  if (Redactor::asks(text) && settings_->redactModel() != "none") emit message(tr("Looking for secrets"));
-  redactor_.redact(text, settings_->redactPatterns(), settings_->redactModel(), [this, copied](const Redacted& redacted) {
+  const auto model = settings_->localModel()->model();
+  if (Redactor::asks(text) && model.asks()) emit message(tr("Looking for secrets"));
+  redactor_.redact(text, settings_->redactRules(), model, [this, copied](const Redacted& redacted) {
     QGuiApplication::clipboard()->setText(redacted.text);
     emit message(redacted.hidden ? copied + ", " + tr("%n hidden", nullptr, redacted.hidden) : copied);
   });

@@ -1,0 +1,106 @@
+{
+  "rules": [
+    {
+      "name": "Private keys",
+      "kind": "regex",
+      "pattern": "-----BEGIN[A-Z ]* PRIVATE KEY-----\\r?\\n([\\s\\S]*?)(?:\\r?\\n-----END[A-Z ]* PRIVATE KEY-----|$)",
+      "enabled": true
+    },
+    {
+      "name": "AWS access keys",
+      "kind": "regex",
+      "pattern": "\\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\\b",
+      "enabled": true
+    },
+    {
+      "name": "GitHub tokens",
+      "kind": "regex",
+      "pattern": "\\bgh[pousr]_[A-Za-z0-9]{36,}\\b",
+      "enabled": true
+    },
+    {
+      "name": "GitHub fine-grained tokens",
+      "kind": "regex",
+      "pattern": "\\bgithub_pat_[A-Za-z0-9_]{22,}",
+      "enabled": true
+    },
+    {
+      "name": "GitLab tokens",
+      "kind": "regex",
+      "pattern": "\\bgl(?:pat|ptt|dt|rt|cbt|soat|ft|imt)-[A-Za-z0-9_-]{20,}",
+      "enabled": true
+    },
+    {
+      "name": "Slack tokens",
+      "kind": "regex",
+      "pattern": "\\bxox[abposr]-[A-Za-z0-9-]{10,}",
+      "enabled": true
+    },
+    {
+      "name": "Slack webhooks",
+      "kind": "regex",
+      "pattern": "hooks\\.slack\\.com/services/([A-Za-z0-9/]+)",
+      "enabled": true
+    },
+    {
+      "name": "Stripe keys",
+      "kind": "regex",
+      "pattern": "\\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}",
+      "enabled": true
+    },
+    {
+      "name": "Stripe webhook secrets",
+      "kind": "regex",
+      "pattern": "\\bwhsec_[A-Za-z0-9]{24,}",
+      "enabled": true
+    },
+    {
+      "name": "OpenAI and Anthropic keys",
+      "kind": "regex",
+      "pattern": "\\bsk-[A-Za-z0-9_-]{20,}",
+      "enabled": true
+    },
+    {
+      "name": "Google API keys",
+      "kind": "regex",
+      "pattern": "\\bAIza[A-Za-z0-9_-]{35}",
+      "enabled": true
+    },
+    {
+      "name": "npm tokens",
+      "kind": "regex",
+      "pattern": "\\bnpm_[A-Za-z0-9]{36}",
+      "enabled": true
+    },
+    {
+      "name": "JSON web tokens",
+      "kind": "regex",
+      "pattern": "\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*",
+      "enabled": true
+    },
+    {
+      "name": "Passwords in addresses",
+      "kind": "regex",
+      "pattern": "\\b[A-Za-z][A-Za-z0-9+.-]*://[^\\s:/@]+:([^\\s/@]+)@",
+      "enabled": true
+    },
+    {
+      "name": "Authorization headers",
+      "kind": "regex",
+      "pattern": "(?i)\\b(?:proxy-)?authorization[ \\t]*:[ \\t]*(?:(?:bearer|basic|token|digest|negotiate)[ \\t]+)?([^\\s\"']+)",
+      "enabled": true
+    },
+    {
+      "name": "Bearer tokens",
+      "kind": "regex",
+      "pattern": "\\bBearer[ \\t]+([A-Za-z0-9._~+/=-]{16,})",
+      "enabled": true
+    },
+    {
+      "name": "Named secrets",
+      "kind": "regex",
+      "pattern": "(?i)[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_.-]*[\"']?[ \\t]*(?:=(?!=)|:(?![=:]))[ \\t]*(?:\"([^\"\\n]+)\"|'([^'\\n]+)'|([^\\s\"',;&]+))",
+      "enabled": true
+    }
+  ]
+}

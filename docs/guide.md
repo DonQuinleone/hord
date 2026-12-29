@@ -34,11 +34,34 @@ Cmd+J lists every command with the length of its output. Type to filter, and pre
 
 ### Hide secrets in what you copy
 
-"Hide secrets in what is copied" under Terminal in the settings puts asterisks over secrets in everything you copy, one for each character, so the rest keeps its shape. It is off until you turn it on. The bar at the bottom says how many things were hidden.
+"Hide secrets in what is copied" on the Redaction page of the settings puts asterisks over secrets in everything you copy, one for each character, so the rest keeps its shape. It is off until you turn it on. The bar at the bottom says how many things were hidden.
 
-Hord always looks for AWS keys, GitHub, GitLab, Slack, Stripe, OpenAI and Anthropic tokens, JWTs, private keys, passwords in addresses such as `https://user:password@host`, Authorization and Bearer headers, and values after names such as `password=`, `secret:`, `token=` or `api_key:`. "Also hide words like" adds patterns of your own, such as `*@example.com` or `sk-*`, where `*` stands for any characters and `?` for one. Each pattern is matched against whole words.
+Hord finds secrets with rules. Its stock rules look for AWS keys, GitHub, GitLab, Slack, Stripe, OpenAI and Anthropic tokens, Google API keys, npm tokens, JWTs, private keys, passwords in addresses such as `https://user:password@host`, Authorization and Bearer headers, and values after names such as `password=`, `secret:`, `token=` or `api_key:`, though not after `:=` or `==`, which are code. The Rules list on the Redaction page shows them all, and lets you add and remove them. A rule is either a glob, such as `*@example.com` or `sk-*`, where `*` stands for any characters and `?` for one, matched against whole words; or a regular expression, which hides the first of its groups that matched, or the whole match if it has none. "Restore Stock Rules" puts the stock rules back as they were shipped and keeps your own.
 
-When Ollama is running on your computer, Hord also asks its smallest model, or the one you name, to find what the patterns missed, and hides only text that is really there. Nothing leaves your computer. If the model takes longer than 3 seconds, or the copy is longer than 8,000 characters, Hord copies what the patterns hid. The clipboard only ever gets the hidden version.
+The rules live in `redaction.json`, next to the settings file, which "Open Rules File" opens. Hord writes it with the stock rules when you first turn hiding on, and reads it from then on. To change a rule or turn one off, edit the file, and Hord picks up the change:
+
+```json
+{
+  "rules": [
+    { "name": "Mail", "kind": "glob", "pattern": "*@example.com", "enabled": true },
+    { "name": "Order numbers", "kind": "regex", "pattern": "\\bORD-(\\d+)", "enabled": false }
+  ]
+}
+```
+
+"Look for secrets with" can also ask a local model to find what the rules missed, and Hord hides only text that is really there. Nothing leaves your computer. Hord offers three models and recommends one for your computer's memory and chip:
+
+| Model | Download | Recommended for |
+| --- | --- | --- |
+| Qwen2.5 1.5B Instruct | 1.0 GB | under 12 GB of memory, or under 16 GB without Apple silicon |
+| Llama 3.2 3B Instruct | 2.0 GB | 12 to 24 GB, or 16 GB and more without Apple silicon |
+| Qwen2.5 7B Instruct | 4.7 GB | more than 24 GB with Apple silicon |
+
+"Download Model" fetches the model from Hugging Face, and llama.cpp's server from its GitHub releases the first time, checks the size and SHA-256 of each, and keeps them in `~/Library/Application Support/hord` on macOS and `~/.local/share/hord` on Linux. The list shows how far a download has got, and "Cancel Download" stops it. "Remove Model" deletes it again, and the server with the last one. While hiding with a model is on, Hord runs the server on a free port of your computer only, with a key that changes each time, and stops it when you turn that off or quit. Without Apple silicon the server runs on the processor alone.
+
+The model list also offers Ollama, when it is running, whose smallest model Hord then asks. Until you choose, Hord asks the recommended model once it is downloaded, and Ollama before that.
+
+If the model takes longer than 3 seconds, as it can while it loads just after you turn it on, or the copy is longer than 8,000 characters, Hord copies what the rules hid. The clipboard only ever gets the hidden version.
 
 ### Newest command at the top
 
@@ -344,8 +367,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "animations": true,
   "markCommands": true,
   "redact": true,
-  "redactPatterns": ["*@example.com", "sk-*"],
-  "redactModel": "llama3.2:1b",
+  "redactWith": "model",
+  "redactModel": "llama3.2-3b",
   "hosts": [
     { "from": "ssh-config" },
     { "from": "ansible", "path": "~/ansible" },
@@ -378,7 +401,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `statusParts` can hold `terminal`, `branch`, `folder`, `host`, `result`, `time`, `hints`, `space` and commands. `every` is in seconds.
 - `showStatusBar` can be `false`.
 - `newestFirst` can be `true`.
-- `redact` hides secrets in what is copied. `redactPatterns` lists your own patterns. `redactModel` names the Ollama model to ask, or is `none` to ask none. Without it, Hord picks the smallest one installed.
+- `redact` hides secrets in what is copied, with the rules in `redaction.json`. `redactWith` is `patterns` for the rules alone or `model` to ask a local model too. `redactModel` is `qwen2.5-1.5b`, `llama3.2-3b` or `qwen2.5-7b` for one Hord runs, `ollama` for Ollama's smallest, or the name of an Ollama model such as `llama3.2:1b`. Without it, Hord asks the model it recommends once that is downloaded, and Ollama's smallest before that. Globs left in `redactPatterns` by older versions move into `redaction.json` when Hord writes it.
 - `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
 - `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 

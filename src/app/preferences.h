@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include <QObject>
 #include <QStringList>
@@ -26,6 +27,9 @@ class Preferences : public QObject {
   struct Row {
     QString name, detail;
     QString icon = {};
+    // What add was given for it, to start changing it from.
+    QStringList values = {};
+    std::optional<bool> on = {};
   };
   struct Field {
     QString title;
@@ -65,6 +69,9 @@ class Preferences : public QObject {
     // Returns what is wrong, or nothing.
     std::function<QString(const QStringList&)> add = {};
     std::function<void(int)> remove = {};
+    // Takes the same values as add.
+    std::function<QString(int, const QStringList&)> change = {};
+    std::function<void(int, bool)> enable = {};
     // Moves a row to where another one is.
     std::function<void(int, int)> move = {};
     // Whether it applies at the moment. Without this it always does.
@@ -95,6 +102,8 @@ class Preferences : public QObject {
   Q_INVOKABLE QVariantList ways(const QString& id) const;
   Q_INVOKABLE QString add(const QString& id, const QStringList& values);
   Q_INVOKABLE void remove(const QString& id, int row);
+  Q_INVOKABLE QString change(const QString& id, int row, const QStringList& values);
+  Q_INVOKABLE void enable(const QString& id, int row, bool on);
   Q_INVOKABLE void move(const QString& id, int from, int to);
   Q_INVOKABLE bool applies(const QString& id) const;
 

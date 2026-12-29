@@ -2,11 +2,18 @@
 
 #include <cstring>
 
+#include <QRegularExpression>
+
 #include "check.h"
 
 namespace {
 
-std::string hidden(const QString& text, const QStringList& globs = {}) { return redact(text, globs).text.toStdString(); }
+QList<RedactRule> withGlobs(const QStringList& globs) {
+  auto rules = stockRules();
+  for (const auto& glob : globs) rules.append({glob, "glob", glob});
+  return rules;
+}
+std::string hidden(const QString& text, const QStringList& globs = {}) { return redact(text, withGlobs(globs)).text.toStdString(); }
 // The whole of it is hidden.
 void gone(const char* text) { EXPECT_EQ(hidden(text), std::string(strlen(text), '*')); }
 
@@ -49,7 +56,7 @@ int main() {
                       "/usr/local/bin/hord ~/Projects/hord/build sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\n"
                       "-rw-r--r--  1 jo  staff  4096 Dec 29 10:00 settings.json\n"
                       "https://example.com/a/b?q=1 user@host:~/path\n";
-  const auto plain = redact(log);
+  const auto plain = redact(log, stockRules());
   EXPECT_EQ(plain.text.toStdString(), log.toStdString());
   EXPECT_EQ(plain.hidden, 0);
 
@@ -60,7 +67,7 @@ int main() {
 
   // Several are counted once each, and the length is kept, newlines and all.
   const QString two = "AKIAIOSFODNN7EXAMPLE\nDB_PASSWORD=hunter22 ok 🔑";
-  const auto both = redact(two);
+  const auto both = redact(two, stockRules());
   EXPECT_EQ(both.hidden, 2);
   EXPECT_EQ(both.text.size(), two.size());
   EXPECT_EQ(hidden("password=🔑🔑"), "password=**");
@@ -69,5 +76,21 @@ int main() {
   const auto more = redact(both, {"ok", "never there", "hunter22", "ok 🔑"});
   EXPECT_EQ(more.text.toStdString(), "********************\nDB_PASSWORD=******** ****");
   EXPECT_EQ(more.hidden, 3);
+
+  // Every stock rule is a regular expression that works.
+  EXPECT_EQ(stockRules().size(), 17);
+  for (const auto& rule : stockRules()) {
+    EXPECT_EQ(rule.kind.toStdString(), "regex");
+    EXPECT_EQ(QRegularExpression(rule.pattern).isValid(), true);
+  }
+
+  // Rules of one's own, and ones turned off.
+  QList<RedactRule> own = {{"Order numbers", "regex", R"(\bORD-(\d+))"}, {"Hosts", "glob", "*.internal", false}};
+  EXPECT_EQ(redact("ORD-1234 db.internal", own).text.toStdString(), "ORD-**** db.internal");
+  own[1].enabled = true;
+  EXPECT_EQ(redact("ORD-1234 db.internal", own).text.toStdString(), "ORD-**** ***********");
+  // A broken expression hides nothing rather than everything.
+  EXPECT_EQ(redact("abc", {{"Broken", "regex", "(abc"}}).text.toStdString(), "abc");
+  EXPECT_EQ(redactRules(redactRulesJson(own)) == own, true);
   return 0;
 }

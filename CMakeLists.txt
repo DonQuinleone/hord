@@ -44,6 +44,7 @@ qt_add_qml_module(hord-app
     src/app/hosts.cpp src/app/hosts.h
     src/app/keymap.cpp src/app/keymap.h
     src/app/keys.cpp src/app/keys.h
+    src/app/localmodel.cpp src/app/localmodel.h
     src/app/logos.cpp src/app/logos.h
     src/app/macros.cpp src/app/macros.h
     src/app/panes.cpp src/app/panes.h
@@ -88,6 +89,7 @@ qt_add_resources(hord-app shaders PREFIX / BASE src/app FILES src/app/shaders/qu
 qt_add_resources(hord-app shell PREFIX /shell BASE src/shell FILES src/shell/hord.bash src/shell/zshenv src/shell/hord.fish)
 qt_add_resources(hord-app guide PREFIX / BASE docs FILES docs/guide.md)
 qt_add_resources(hord-app themes PREFIX / BASE src/app/themes FILES src/app/themes/themes.json)
+qt_add_resources(hord-app redaction PREFIX / BASE src/app FILES src/app/redaction.json)
 file(GLOB logos CONFIGURE_DEPENDS src/app/logos/*.svg)
 qt_add_resources(hord-app logos PREFIX /logos BASE src/app/logos FILES ${logos})
 qt_add_resources(hord-app keymaps PREFIX /keymaps BASE src/app/keymaps
@@ -132,6 +134,7 @@ add_test(NAME images COMMAND images-test)
 add_executable(redact-test tests/redact_test.cpp src/app/redact.cpp src/app/redact.h)
 target_include_directories(redact-test PRIVATE src)
 target_link_libraries(redact-test PRIVATE Qt6::Network)
+qt_add_resources(redact-test redaction PREFIX / BASE src/app FILES src/app/redaction.json)
 add_test(NAME redact COMMAND redact-test)
 
 add_executable(host-test tests/host_test.cpp)
