@@ -28,8 +28,8 @@ qt_add_library(hord-app STATIC)
 if(APPLE)
   enable_language(OBJCXX)
   set(CMAKE_OBJCXX_STANDARD 20)
-  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsettings.mm src/app/macsurround.mm)
-  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsettings.mm src/app/macsurround.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
+  target_sources(hord-app PRIVATE src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsurround.mm)
+  set_source_files_properties(src/app/machold.mm src/app/macmenus.mm src/app/macsecret.mm src/app/macsurround.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-unused-parameter")
   target_link_libraries(hord-app PRIVATE "-framework AppKit")
   set(menus src/app/qml/MacMenus.qml)
 else()
@@ -69,6 +69,7 @@ qt_add_qml_module(hord-app
     src/app/qml/Divider.qml
     src/app/qml/EmptyProject.qml
     src/app/qml/Field.qml
+    src/app/qml/FindBar.qml
     src/app/qml/GuideWindow.qml
     src/app/qml/HoldMessage.qml
     src/app/qml/Icon.qml
@@ -77,6 +78,7 @@ qt_add_qml_module(hord-app
     src/app/qml/ProjectList.qml
     src/app/qml/PushButton.qml
     src/app/qml/SearchBox.qml
+    src/app/qml/SettingsPreview.qml
     src/app/qml/SettingsWindow.qml
     src/app/qml/ShortcutList.qml
     src/app/qml/StatusBar.qml

@@ -24,8 +24,6 @@ Window {
 
     // A menu can be used while another window or a text field has the focus.
     function choose(id, row) {
-        if (preferences.takes(id))
-            return;
         const other = others.find(w => w.item?.active)?.item;
         if (other && id === "close-terminal")
             return other.close();
@@ -56,6 +54,7 @@ Window {
         case "confirm-paste": return searchBox.search("paste", [terminal.unsafePaste()]);
         case "commands": return searchBox.search("commands", terminal.commands());
         case "links": return searchBox.search("links", terminal.links());
+        case "find": return terminal?.openFind();
         case "theme":
         case "keymap":
         case "font":
@@ -191,15 +190,13 @@ Window {
     readonly property list<Other> others: [settingsWindow, guideWindow, aboutWindow]
     // The page to come back to.
     property string page
-    function openSettings(at) {
-        if (!preferences.show(at))
-            settingsWindow.open(at || page);
-    }
+    function openSettings(at) { settingsWindow.open(at || page); }
     Other {
         id: settingsWindow
         sourceComponent: SettingsWindow {
             objectName: "settings"
             settings: window.settings
+            workspace: window.workspace
             preferences: window.preferences
             switcher: window.switcher
             unit: window.unit
