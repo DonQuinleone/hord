@@ -166,6 +166,15 @@ void handle(Host& host, Frame type, std::string_view body) {
   }
 }
 
+// A window can say End and hang up while it is being written to; what it
+// said is still waiting to be read.
+void hearTheRest(Host& host) {
+  char buffer[65536];
+  for (ssize_t n; (n = read(host.client, buffer, sizeof buffer)) > 0;) {
+    host.reader.feed({buffer, static_cast<size_t>(n)}, [&](Frame type, std::string_view body) { handle(host, type, body); });
+  }
+}
+
 void run(Host& host) {
   char buffer[65536];
   const auto deadline = Clock::now() + kFirstWindowTimeout;
@@ -221,9 +230,6 @@ void run(Host& host) {
     }
     if (!host.toPty.empty() && !drain(host.pty, host.toPty)) break;
 
-    if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
-    // A new window is answered on the next pass, after what it has said is read:
-    // one that says End and hangs up at once must still be heard.
     if (!host.ending && fds[0].revents & POLLIN) {
       const int next = accept(host.listener, nullptr, nullptr);
       if (next >= 0) {
@@ -237,6 +243,10 @@ void run(Host& host) {
         appendFrame(host.toClient, Frame::Program, encodeNumber(static_cast<uint32_t>(host.child)));
         appendFrame(host.toClient, Frame::State, encodeState(*host.terminal));
       }
+    }
+    if (host.client >= 0 && !drain(host.client, host.toClient)) {
+      hearTheRest(host);
+      dropClient(host);
     }
   }
 
