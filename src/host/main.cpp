@@ -221,6 +221,9 @@ void run(Host& host) {
     }
     if (!host.toPty.empty() && !drain(host.pty, host.toPty)) break;
 
+    if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
+    // A new window is answered on the next pass, after what it has said is read:
+    // one that says End and hangs up at once must still be heard.
     if (!host.ending && fds[0].revents & POLLIN) {
       const int next = accept(host.listener, nullptr, nullptr);
       if (next >= 0) {
@@ -235,7 +238,6 @@ void run(Host& host) {
         appendFrame(host.toClient, Frame::State, encodeState(*host.terminal));
       }
     }
-    if (host.client >= 0 && !drain(host.client, host.toClient)) dropClient(host);
   }
 
   // The program can take its time to end. Until then a new window must not find

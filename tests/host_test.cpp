@@ -18,20 +18,23 @@ using Clock = std::chrono::steady_clock;
 
 namespace {
 
+int dial(const std::string& path) {
+  sockaddr_un address{};
+  address.sun_family = AF_UNIX;
+  std::strcpy(address.sun_path, path.c_str());
+  const auto deadline = Clock::now() + std::chrono::seconds(5);
+  do {
+    const int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0) return fd;
+    close(fd);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  } while (Clock::now() < deadline);
+  return -1;
+}
+
 class Window {
  public:
-  explicit Window(const std::string& path) {
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    std::strcpy(address.sun_path, path.c_str());
-    const auto deadline = Clock::now() + std::chrono::seconds(5);
-    do {
-      fd_ = socket(AF_UNIX, SOCK_STREAM, 0);
-      if (connect(fd_, reinterpret_cast<sockaddr*>(&address), sizeof address) == 0) break;
-      close(fd_);
-      fd_ = -1;
-      std::this_thread::sleep_for(std::chrono::milliseconds(20));
-    } while (Clock::now() < deadline);
+  explicit Window(const std::string& path) : fd_(dial(path)) {
     EXPECT_EQ(fd_ >= 0, true);
     EXPECT_EQ(waitFor([&] { return terminal != nullptr; }), true);
   }
@@ -152,6 +155,27 @@ void endsWithTheWindow(const char* host) {
   EXPECT_EQ(session.gone(), true);
 }
 
+// Hord ends a terminal it will not bring back by saying so and hanging up,
+// which can happen before the host has even taken the call.
+void endsWhenToldBeforeAnswering(const char* host) {
+  Session session(host, "e");
+  {
+    Window window(session.path);
+    EXPECT_EQ(window.waitFor([&] { return window.cursorColumn() == 5; }), true);
+    window.send(Frame::Keep, "\1");
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  kill(session.pid, SIGSTOP);
+  const int fd = dial(session.path);
+  std::string end;
+  appendFrame(end, Frame::End, {});
+  EXPECT_EQ(::write(fd, end.data(), end.size()), static_cast<ssize_t>(end.size()));
+  close(fd);
+  kill(session.pid, SIGCONT);
+  EXPECT_EQ(session.gone(), true);
+  EXPECT_EQ(access(session.path.c_str(), F_OK), -1);
+}
+
 void leavesRoomForItsReplacement(const char* host) {
   Session session(host, "c", {"sh", "-c", "trap '' HUP; echo ready; sleep 1"});
   {
@@ -199,6 +223,7 @@ int main(int, char** argv) {
   survivesTheWindow(argv[1]);
   leavesRoomForItsReplacement(argv[1]);
   endsWithTheWindow(argv[1]);
+  endsWhenToldBeforeAnswering(argv[1]);
   carriesHeavyOutput(argv[1]);
   for (const auto& [shell, command] : std::vector<std::pair<std::string, const char*>>{
            {"bash", "export PS1='far> '; exec bash --norc --noprofile"},
