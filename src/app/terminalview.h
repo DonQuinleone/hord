@@ -57,6 +57,8 @@ class TerminalView : public QQuickItem {
   Q_INVOKABLE QVariantList commands() const;
   // The addresses of the newest links.
   Q_INVOKABLE QVariantList links() const;
+  // What would run at once if pasted, kept until it is pasted anyway.
+  Q_INVOKABLE QString unsafePaste() const { return unsafe_; }
 
  signals:
   void sessionChanged();
@@ -78,6 +80,9 @@ class TerminalView : public QQuickItem {
   void inputMethodEvent(QInputMethodEvent* event) override;
   QVariant inputMethodQuery(Qt::InputMethodQuery query) const override;
   void focusInEvent(QFocusEvent* event) override;
+  void dragEnterEvent(QDragEnterEvent* event) override;
+  void dragMoveEvent(QDragMoveEvent* event) override;
+  void dropEvent(QDropEvent* event) override;
   void focusOutEvent(QFocusEvent* event) override;
   void mousePressEvent(QMouseEvent* event) override;
   void mouseMoveEvent(QMouseEvent* event) override;
@@ -149,7 +154,8 @@ class TerminalView : public QQuickItem {
   void leaveSelection();
   void copy(bool withCommand);
   void copyText(const QString& text);
-  void paste(bool sure = false);
+  QString pasted(const QMimeData* data);
+  void paste(const QString& text, bool sure = false);
   bool textSelected() const;
   void clearTextSelection();
   QPoint cellAt(QPointF position) const;
@@ -214,4 +220,5 @@ class TerminalView : public QQuickItem {
   bool selecting_ = false;
   GhosttyPointCoordinate dragStart_{};
   qreal wheel_ = 0;
+  QString unsafe_;
 };

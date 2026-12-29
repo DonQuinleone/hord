@@ -28,6 +28,8 @@ This works the same over SSH, in nested sessions and in any shell, because Hord 
 
 Pasting text that would run at once asks first, unless the shell can tell a paste from typing, as most modern shells can.
 
+Copied files paste as their paths, quoted for the shell. A copied image, such as a screenshot, is saved as a PNG that only you can read and pastes as its path, which is how Claude Code and Codex take an image. Saved images older than a day are removed when another is pasted. Files and text can also be dragged into a terminal.
+
 Cmd+J lists every command with the length of its output. Type to filter, and press Return to go to one.
 
 ### Hide secrets in what you copy

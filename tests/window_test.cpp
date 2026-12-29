@@ -1169,6 +1169,58 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QVERIFY(app.view->hasActiveFocus());
   }
 
+  void pastesFilesAndImagesAsPaths() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    const auto paste = [&](QMimeData* data) {
+      const auto before = app.terminal()->commandCount();
+      QGuiApplication::clipboard()->setMimeData(data);
+      app.type("printf '[%s]\\n' ");
+      app.key(Qt::Key_V, kMod);
+      app.key(Qt::Key_Return);
+      if (!QTest::qWaitFor([&] { return app.terminal()->commandCount() == before + 1 && app.atPrompt(); })) return QString();
+      return QString::fromStdString(app.terminal()->output(before));
+    };
+    auto* files = new QMimeData;
+    files->setUrls({QUrl::fromLocalFile("/a/it's here.txt"), QUrl::fromLocalFile("/b/plain.txt")});
+    files->setText("it's here.txt");
+    QCOMPARE(paste(files), "[/a/it's here.txt]\n[/b/plain.txt]");
+
+    const auto pastes = home_.path() + "/pastes";
+    QDir().mkpath(pastes);
+    QFile old(pastes + "/hord-paste-old.png");
+    QVERIFY(old.open(QIODevice::WriteOnly) && old.setFileTime(QDateTime::currentDateTime().addDays(-2), QFileDevice::FileModificationTime));
+    old.close();
+    QImage image(3, 2, QImage::Format_RGB32);
+    image.fill(Qt::red);
+    auto* picture = new QMimeData;
+    picture->setImageData(image);
+    const auto path = paste(picture).chopped(1).mid(1);
+    QVERIFY(path.startsWith(pastes + "/hord-paste-"));
+    QCOMPARE(QImage(path).size(), image.size());
+    QCOMPARE(QFileInfo(path).permissions() & ~(QFile::ReadUser | QFile::WriteUser), QFile::ReadOwner | QFile::WriteOwner);
+    QCOMPARE(QFileInfo(pastes).permissions() & ~(QFile::ReadUser | QFile::WriteUser | QFile::ExeUser), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+    QVERIFY(!old.exists());
+
+    app.type("printf '[%s]\\n' ");
+    QMimeData dropped;
+    dropped.setText("dropped");
+    const auto at = app.view->mapToScene({app.view->width() / 2, app.view->height() / 2});
+    // The Qt in Debian only has the constructor that newer ones deprecate.
+    QT_WARNING_PUSH
+    QT_WARNING_DISABLE_DEPRECATED
+    QDragEnterEvent enter(at.toPoint(), Qt::CopyAction, &dropped, Qt::LeftButton, {});
+    QT_WARNING_POP
+    QCoreApplication::sendEvent(app.window, &enter);
+    QVERIFY(enter.isAccepted());
+    QDropEvent drop(at, Qt::CopyAction, &dropped, Qt::LeftButton, {});
+    QCoreApplication::sendEvent(app.window, &drop);
+    const auto before = app.terminal()->commandCount();
+    app.key(Qt::Key_Return);
+    QTRY_VERIFY(app.terminal()->commandCount() == before + 1 && app.atPrompt());
+    QCOMPARE(app.terminal()->output(before), "[dropped]");
+  }
+
   void hasSettings() {
     App app;
     QTRY_VERIFY(app.atPrompt());
