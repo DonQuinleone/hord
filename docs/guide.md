@@ -30,6 +30,14 @@ Pasting text that would run at once asks first, unless the shell can tell a past
 
 Cmd+J lists every command with the length of its output. Type to filter, and press Return to go to one.
 
+### Hide secrets in what you copy
+
+"Hide secrets in what is copied" under Terminal in the settings puts asterisks over secrets in everything you copy, one for each character, so the rest keeps its shape. It is off until you turn it on. The bar at the bottom says how many things were hidden.
+
+Hord always looks for AWS keys, GitHub, GitLab, Slack, Stripe, OpenAI and Anthropic tokens, JWTs, private keys, passwords in addresses such as `https://user:password@host`, Authorization and Bearer headers, and values after names such as `password=`, `secret:`, `token=` or `api_key:`. "Also hide words like" adds patterns of your own, such as `*@example.com` or `sk-*`, where `*` stands for any characters and `?` for one. Each pattern is matched against whole words.
+
+When Ollama is running on your computer, Hord also asks its smallest model, or the one you name, to find what the patterns missed, and hides only text that is really there. Nothing leaves your computer. If the model takes longer than 3 seconds, or the copy is longer than 8,000 characters, Hord copies what the patterns hid. The clipboard only ever gets the hidden version.
+
 ### Newest command at the top
 
 "Show the newest command at the top" under Terminal in the settings turns the window round. The prompt is on the first line, the last command and its output come next, and older commands follow. Output still reads from top to bottom.
@@ -333,6 +341,9 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "holdToClose": false,
   "animations": true,
   "markCommands": true,
+  "redact": true,
+  "redactPatterns": ["*@example.com", "sk-*"],
+  "redactModel": "llama3.2:1b",
   "hosts": [
     { "from": "ssh-config" },
     { "from": "ansible", "path": "~/ansible" },
@@ -365,6 +376,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `statusParts` can hold `terminal`, `branch`, `folder`, `host`, `result`, `time`, `hints`, `space` and commands. `every` is in seconds.
 - `showStatusBar` can be `false`.
 - `newestFirst` can be `true`.
+- `redact` hides secrets in what is copied. `redactPatterns` lists your own patterns. `redactModel` names the Ollama model to ask, or is `none` to ask none. Without it, Hord picks the smallest one installed.
 - `then` says what a macro does: `copy`, `secret`, `type`, `here` for this terminal or `open` for a new one.
 - `keys` changes single shortcuts. `macro:` and a name runs that macro. `Mod` is Cmd on macOS and Ctrl+Shift on Linux, a space separates keys pressed in turn, and `null` removes a shortcut. The action names are in [standard.json](../src/app/keymaps/standard.json) and [vim.json](../src/app/keymaps/vim.json).
 

@@ -49,6 +49,7 @@ qt_add_qml_module(hord-app
     src/app/panes.cpp src/app/panes.h
     src/app/parts.cpp src/app/parts.h
     src/app/preferences.cpp src/app/preferences.h
+    src/app/redact.cpp src/app/redact.h
     src/app/secret.cpp src/app/secret.h
     src/app/session.cpp src/app/session.h
     src/app/settings.cpp src/app/settings.h
@@ -127,6 +128,11 @@ add_test(NAME terminal COMMAND terminal-test)
 add_executable(images-test tests/images_test.cpp src/host/imagefiles.cpp)
 target_include_directories(images-test PRIVATE src)
 add_test(NAME images COMMAND images-test)
+
+add_executable(redact-test tests/redact_test.cpp src/app/redact.cpp src/app/redact.h)
+target_include_directories(redact-test PRIVATE src)
+target_link_libraries(redact-test PRIVATE Qt6::Network)
+add_test(NAME redact COMMAND redact-test)
 
 add_executable(host-test tests/host_test.cpp)
 target_link_libraries(host-test PRIVATE hord-core)
