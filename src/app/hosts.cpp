@@ -360,7 +360,8 @@ void HostList::failed(qsizetype index, const HostSource& source, const QString& 
 namespace {
 
 QString scriptFor(const HostSource& source) {
-  if (source.from == "ansible") return "exec ansible-inventory --list";
+  // A project can install Ansible in an environment that only direnv sets up.
+  if (source.from == "ansible") return "if [ -f .envrc ] && command -v direnv >/dev/null; then exec direnv exec . ansible-inventory --list; fi; exec ansible-inventory --list";
   if (source.from == "terraform") {
     // The lock file says which of the two programs the folder belongs to.
     return "if command -v tofu >/dev/null && ! { command -v terraform >/dev/null && grep -qs registry.terraform.io .terraform.lock.hcl; }; "

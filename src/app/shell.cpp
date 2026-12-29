@@ -33,6 +33,8 @@ QString complaint(const QByteArray& errors) {
   for (const auto& line : QString::fromUtf8(errors).remove(colour).split('\n')) {
     const auto text = line.simplified().remove(box);
     if (text.isEmpty() || text.contains("job control") || text.contains("terminal process group")) continue;
+    // direnv says what it loads on every run; only its errors matter.
+    if (text.startsWith("direnv: ") && !text.startsWith("direnv: error")) continue;
     last = text;
     const auto match = labelled.match(text);
     auto& kind = match.captured(1).toLower() == "warning" ? warning : error;
