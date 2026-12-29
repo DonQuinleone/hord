@@ -202,6 +202,73 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     }
   }
 
+  void findsText() {
+    writeFile(home_.path() + "/bin/words", "#!/bin/sh\necho 'Needle at the start'\nseq 200\necho 'a needle, another NEEDLE'\n", true);
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.run("words");
+    auto* bar = app.view->findChild<QQuickItem*>("findBar");
+    auto* count = app.view->findChild<QQuickItem*>("count");
+    const auto shows = [&](const QString& text) { return count->property("text").toString() == text; };
+    QVERIFY(!bar->isVisible());
+    app.key(Qt::Key_F, kMod);
+    QVERIFY(bar->isVisible());
+    QVERIFY(app.view->findChild<QQuickItem*>("find")->hasActiveFocus());
+
+    // The keys go to the bar, and none of them to the shell.
+    app.type("needle");
+    app.key(Qt::Key_Left, kCtrl);
+    QTest::qWait(200);
+    QCOMPARE(app.cursor(), 5);
+    QCOMPARE(app.view->property("matchCount").toInt(), 3);
+    QVERIFY(shows("3 of 3"));
+    QVERIFY(!app.view->scrolledBack());
+
+    // Away from the prompt, into the history, and round again.
+    app.key(Qt::Key_Return);
+    QVERIFY(shows("2 of 3"));
+    QVERIFY(!app.view->scrolledBack());
+    app.key(Qt::Key_Return);
+    QVERIFY(shows("1 of 3"));
+    QVERIFY(app.view->scrolledBack());
+    app.key(Qt::Key_Return);
+    QVERIFY(shows("3 of 3"));
+    QVERIFY(!app.view->scrolledBack());
+    app.key(Qt::Key_Return, Qt::ShiftModifier);
+    QVERIFY(shows("1 of 3"));
+    app.key(Qt::Key_Down);
+    QVERIFY(shows("2 of 3"));
+
+    auto* matchCase = app.view->findChild<QQuickItem*>("case");
+    QTest::mouseClick(app.window, Qt::LeftButton, {}, matchCase->mapToScene(matchCase->boundingRect().center()).toPoint());
+    QCOMPARE(app.view->property("matchCount").toInt(), 1);
+    QVERIFY(shows("1 of 1"));
+    app.type("s");
+    QVERIFY(shows("None"));
+    QTest::mouseClick(app.window, Qt::LeftButton, {}, matchCase->mapToScene(matchCase->boundingRect().center()).toPoint());
+    app.key(Qt::Key_Backspace);
+    QCOMPARE(app.view->property("matchCount").toInt(), 3);
+
+    // New output is looked through too.
+    app.workspace.current()->send("echo needle\r");
+    QTRY_COMPARE(app.view->property("matchCount").toInt(), 5);
+    app.shot("find");
+
+    app.key(Qt::Key_Escape);
+    QVERIFY(!bar->isVisible());
+    QVERIFY(app.view->hasActiveFocus());
+    QCOMPARE(app.view->property("matchCount").toInt(), 0);
+    app.run("true");
+
+    // It opens again with what it had, all of it chosen to be typed over.
+    app.key(Qt::Key_F, kMod);
+    QCOMPARE(app.view->property("matchCount").toInt(), 5);
+    app.type("start");
+    QVERIFY(shows("1 of 1"));
+    QVERIFY(app.view->scrolledBack());
+    app.key(Qt::Key_Escape);
+  }
+
   void opensLinks() {
     const auto bin = home_.path() + "/bin/";
     writeFile(bin + "link", "#!/bin/sh\nprintf '\\033]8;;https://example.com/marked\\033\\\\docs\\033]8;;\\033\\\\\\n'\nprintf 'https://example.com/%0200d\\n' 0\n", true);
@@ -1731,6 +1798,11 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.view->showCommand(1);
       app.key(Qt::Key_C, kMod);
       app.shot("1-command-" + theme);
+      app.key(Qt::Key_Escape);
+      app.key(Qt::Key_F, kMod);
+      app.type("nginx");
+      app.shot("18-find-" + theme);
+      app.key(Qt::Key_Escape);
       app.key(Qt::Key_K, kMod);
       app.type("web");
       app.shot("2-search-" + theme);

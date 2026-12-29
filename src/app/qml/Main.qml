@@ -56,6 +56,7 @@ Window {
         case "confirm-paste": return searchBox.search("paste", [terminal.unsafePaste()]);
         case "commands": return searchBox.search("commands", terminal.commands());
         case "links": return searchBox.search("links", terminal.links());
+        case "find": return terminal?.openFind();
         case "theme":
         case "keymap":
         case "font":

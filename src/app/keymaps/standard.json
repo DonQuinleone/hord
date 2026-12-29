@@ -10,6 +10,7 @@
     "Mod+V": "paste",
     "Mod+J": "commands",
     "Mod+L": "links",
+    "Mod+F": "find",
     "Mod+O": "hosts",
     "Mod+,": "settings",
     "Mod+?": "shortcuts",
