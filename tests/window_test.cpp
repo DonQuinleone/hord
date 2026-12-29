@@ -143,13 +143,15 @@ class WindowTest : public QObject {
     writeFile(bin + "/ssh", "#!/bin/sh\necho \"connected with $*\"\nPS1='far> ' exec /bin/sh\n", true);
     writeFile(bin + "/claude", "#!/bin/sh\nprintf 'Working\\r\\n'; read -r line; sleep 0.3; printf '\\a> '; read -r line\n", true);
     qputenv("SHELL", (bin + "/shell").toUtf8());
+    // Where /bin/sh is bash, readline brackets pastes, so none would need asking about.
+    writeFile(home_.path() + "/.inputrc", "set enable-bracketed-paste off\n");
     writeFile(bin + "/ansible-inventory",
               R"json(#!/bin/sh
 echo $$ > "$HOME/pid"
 while [ -e "$HOME/wait" ]; do sleep 0.02; done
 echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "web3.example.com"]}}'
 )json", true);
-    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 28, "showProjects": true, "ansible": ["~"],
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "font": "DejaVu Sans Mono", "fontSize": 28, "showProjects": true, "ansible": ["~"],
         "opens": "terminals", "holdToQuit": false, "holdToClose": false})");
   }
 
