@@ -584,11 +584,17 @@ Window {
                 id: adding
                 visible: list.ways.length
                 text: qsTr("Add…")
+                Accessible.name: qsTr("Add to %1").arg(list.entry.title)
                 onClicked: kinds.popup(adding, 0, adding.height)
                 MenuSheet {
                     id: kinds
                     settings: window.settings
                     unit: window.unit
+                    // A kind with fields takes the keys to its first field; otherwise they come back here.
+                    onClosed: {
+                        if (!list.way)
+                            adding.forceActiveFocus();
+                    }
                     Instantiator {
                         model: list.ways
                         delegate: MenuEntry {
@@ -596,12 +602,11 @@ Window {
                             settings: window.settings
                             unit: window.unit
                             text: modelData.title + (modelData.fields.length ? "…" : "")
+                            // Adding changes the kinds, and with them this entry, so the menu closes first.
                             onTriggered: {
-                                list.way = modelData;
-                                if (!modelData.fields.length)
-                                    list.add();
-                                else
-                                    fields.itemAt(0).forceActiveFocus();
+                                const way = modelData;
+                                kinds.close();
+                                Qt.callLater(() => list.choose(way));
                             }
                         }
                         onObjectAdded: (index, entry) => kinds.insertItem(index, entry)
@@ -650,6 +655,12 @@ Window {
             function addPath(url) {
                 fields.itemAt(0).text = window.preferences.homeRelative(url);
                 add();
+            }
+            function choose(chosen) {
+                way = chosen;
+                if (!chosen.fields.length)
+                    return add();
+                fields.itemAt(0).forceActiveFocus();
             }
             function add() {
                 const entries = Array.from({ length: fields.count }, (_, i) => fields.itemAt(i));
