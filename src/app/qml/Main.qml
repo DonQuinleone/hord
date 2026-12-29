@@ -158,7 +158,10 @@ Window {
         // Loaded without blocking, for the reason given in window.cpp.
         asynchronous: true
         y: surround.titleBar
+        z: 1
         width: parent.width
+        // What the menu bar takes from the window. Shown by Alt while hidden, it goes over the terminal.
+        readonly property real room: item && window.settings.showMenuBar ? height : 0
         Component.onCompleted: {
             if (Qt.platform.os !== "osx")
                 return setSource("WindowMenus.qml", { settings: window.settings, workspace: window.workspace, unit: Qt.binding(() => window.unit) });
@@ -241,7 +244,7 @@ Window {
     Component.onCompleted: showPanes()
     Item {
         id: area
-        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
+        anchors { left: projects.right; right: parent.right; top: menus.top; topMargin: menus.room; bottom: parent.bottom; bottomMargin: status.room }
         opacity: searchBox.visible && !window.switcher.choice.endsWith("theme") ? 0.35 : 1
         Behavior on opacity { NumberAnimation { duration: window.settings.motion } }
         Repeater {
@@ -278,7 +281,7 @@ Window {
         objectName: "projects"
         visible: window.settings.showProjects
         width: visible ? implicitWidth : 0
-        anchors { left: parent.left; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
+        anchors { left: parent.left; top: menus.top; topMargin: menus.room; bottom: parent.bottom; bottomMargin: status.room }
         settings: window.settings
         workspace: window.workspace
         unit: window.unit
@@ -301,7 +304,7 @@ Window {
     SearchBox {
         id: searchBox
         objectName: "search"
-        anchors { left: projects.right; right: parent.right; top: menus.bottom; bottom: parent.bottom; bottomMargin: status.room }
+        anchors { left: projects.right; right: parent.right; top: menus.top; topMargin: menus.room; bottom: parent.bottom; bottomMargin: status.room }
         settings: window.settings
         switcher: window.switcher
         unit: window.unit

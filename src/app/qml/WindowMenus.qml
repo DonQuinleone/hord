@@ -6,10 +6,30 @@ import "menus.js" as Menus
 // The menu bar inside the window, for systems without one of their own.
 MenuBar {
     id: bar
+    objectName: "menuBar"
     required property Settings settings
     required property Workspace workspace
     required property real unit
     signal chosen(string id, int row)
+    visible: settings.showMenuBar || revealed
+
+    // Shown for a moment while it is hidden, until its menus close.
+    property bool revealed
+    readonly property bool opened: menus.some(menu => menu.visible)
+    function reveal() {
+        revealed = true;
+        itemAt(0)?.triggered();
+    }
+    onOpenedChanged: {
+        if (!opened)
+            Qt.callLater(() => revealed = revealed && opened);
+    }
+    readonly property AltTap altTap: AltTap {
+        onTapped: {
+            if (!bar.settings.showMenuBar && bar.Window.active)
+                bar.reveal();
+        }
+    }
 
     property Menu context
     function popup(kind, row, at) {

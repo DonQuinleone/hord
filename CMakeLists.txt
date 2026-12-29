@@ -39,6 +39,7 @@ qt_add_qml_module(hord-app
   URI Hord
   OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/Hord
   SOURCES
+    src/app/alttap.cpp src/app/alttap.h
     src/app/glyphs.cpp src/app/glyphs.h
     src/app/hold.cpp src/app/hold.h
     src/app/hosts.cpp src/app/hosts.h

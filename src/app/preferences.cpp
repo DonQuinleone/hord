@@ -149,6 +149,13 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Switch,
             .get = [=] { return settings->animations(); },
             .set = [=](const QVariant& value) { settings->setAnimations(value.toBool()); }},
+#ifndef Q_OS_MACOS
+           {.id = "show-menu-bar",
+            .title = tr("Show the menu bar"),
+            .kind = Switch,
+            .get = [=] { return settings->showMenuBar(); },
+            .set = [=](const QVariant& value) { settings->setShowMenuBar(value.toBool()); }},
+#endif
            {.id = "cursor",
             .title = tr("Cursor"),
             .kind = Choice,
