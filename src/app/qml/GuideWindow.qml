@@ -8,8 +8,10 @@ Window {
     required property string text
 
     title: qsTr("Hord guide")
-    width: Math.min(unit * 58, Screen.desktopAvailableWidth * 0.9)
-    height: Math.min(unit * 46, Screen.desktopAvailableHeight * 0.9)
+    Component.onCompleted: {
+        width = Math.min(unit * 58, Screen.desktopAvailableWidth * 0.9);
+        height = Math.min(unit * 46, Screen.desktopAvailableHeight * 0.9);
+    }
     color: settings.colours.ground
     transientParent: null
 

@@ -16,13 +16,15 @@ Window {
     property string tab
     readonly property var items: shown.items.filter(item => !shown.tabs.length || (item.tab || shown.tabs[0].id) === tab)
     onShownChanged: tab = shown.tabs[0]?.id ?? ""
-    Component.onCompleted: tab = shown.tabs[0]?.id ?? ""
+    Component.onCompleted: {
+        tab = shown.tabs[0]?.id ?? "";
+        width = Math.min(unit * 52, Screen.desktopAvailableWidth * 0.9);
+        height = Math.min(unit * 48, Screen.desktopAvailableHeight * 0.9);
+    }
     // Goes up with every change, so that what is on screen is read again.
     property int revision
 
     title: shown.title
-    width: Math.min(unit * 52, Screen.desktopAvailableWidth * 0.9)
-    height: Math.min(unit * 48, Screen.desktopAvailableHeight * 0.9)
     color: settings.colours.ground
     transientParent: null
 
