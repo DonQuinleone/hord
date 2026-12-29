@@ -24,6 +24,7 @@ namespace {
 
 constexpr int kConnectAttempts = 100;
 constexpr int kConnectInterval = 20;
+constexpr int kEndWait = 2000;
 constexpr qint64 kWorthMentioning = 5000;
 constexpr int kLookEvery = 100;
 
@@ -271,7 +272,10 @@ void Session::close() {
 
 void Session::end() {
   socket_.connectToServer(socketPath());
-  if (socket_.waitForConnected(kConnectInterval)) close();
+  if (!socket_.waitForConnected(kEndWait)) return;
+  close();
+  // The session goes as soon as this returns, taking the socket with it.
+  socket_.waitForBytesWritten(kEndWait);
 }
 
 void Session::receive() {
