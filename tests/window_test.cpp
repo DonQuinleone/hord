@@ -11,6 +11,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <functional>
+
 #include <unistd.h>
 
 #include "app/cursortrail.h"
@@ -1527,6 +1529,39 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_VERIFY(app.workspace.hostStatus().isEmpty());
     QCOMPARE(app.settings.optionAsAlt(), "both");
     QTRY_VERIFY(written().contains("optionAsAlt") && written().contains("20"));
+  }
+
+  void picksPathsForRemotes() {
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 20, "hosts": []})");
+    QDir().mkpath(home_.path() + "/project");
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_Comma, kMod);
+    QPointer window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QMetaObject::invokeMethod(window, "open", QVariant("hosts"));
+    // Loaders give what they make a place on screen, not a parent object.
+    const std::function<QObject*(QQuickItem*, const QString&)> named = [&](QQuickItem* item, const QString& name) -> QObject* {
+      for (auto* object : item->children())
+        if (object->objectName() == name) return object;
+      for (auto* child : item->childItems())
+        if (auto* found = named(child, name)) return found;
+      return nullptr;
+    };
+    QPointer<QObject> folders;
+    QTRY_VERIFY((folders = named(window->contentItem(), "folderPicker")));
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Return);
+    for (int i = 0; i < 6; ++i) QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Return);
+    QPointer pick = qobject_cast<QQuickItem*>(named(window->contentItem(), "pickFolder"));
+    QTRY_VERIFY(pick && pick->isVisible());
+    QMetaObject::invokeMethod(pick, "clicked");
+    QTRY_VERIFY(folders->property("visible").toBool());
+    folders->setProperty("selectedFolder", QUrl::fromLocalFile(home_.path() + "/project"));
+    QMetaObject::invokeMethod(folders, "accept");
+    QTRY_COMPARE(app.settings.hostSources().size(), 1);
+    QCOMPARE(app.settings.hostSources()[0].path, "~/project");
   }
 
   void hasMenusInTheWindow() {

@@ -1,4 +1,6 @@
+import QtCore
 import QtQuick
+import QtQuick.Dialogs
 import Hord
 
 // Draws the pages of Preferences.
@@ -618,6 +620,36 @@ Window {
                     placeholderText: modelData
                     onAccepted: list.add()
                 }
+            }
+            Row {
+                visible: list.way?.path ?? false
+                spacing: window.unit * 0.6
+                Press {
+                    objectName: "pickFolder"
+                    text: qsTr("Folder…")
+                    onClicked: folders.open()
+                }
+                Press {
+                    objectName: "pickFile"
+                    text: qsTr("File…")
+                    onClicked: files.open()
+                }
+                FolderDialog {
+                    id: folders
+                    objectName: "folderPicker"
+                    currentFolder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                    onAccepted: list.addPath(selectedFolder)
+                }
+                FileDialog {
+                    id: files
+                    objectName: "filePicker"
+                    currentFolder: StandardPaths.writableLocation(StandardPaths.HomeLocation)
+                    onAccepted: list.addPath(selectedFile)
+                }
+            }
+            function addPath(url) {
+                fields.itemAt(0).text = window.preferences.homeRelative(url);
+                add();
             }
             function add() {
                 const entries = Array.from({ length: fields.count }, (_, i) => fields.itemAt(i));

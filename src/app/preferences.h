@@ -5,6 +5,7 @@
 
 #include <QObject>
 #include <QStringList>
+#include <QUrl>
 #include <QVariant>
 #include <QtQml/qqmlregistration.h>
 
@@ -37,6 +38,8 @@ class Preferences : public QObject {
   struct Way {
     QString id, title;
     QList<Field> fields = {};
+    // Its one field takes a path, which can be picked as well as typed.
+    bool path = false;
   };
   enum Kind {
     Switch,
@@ -99,6 +102,8 @@ class Preferences : public QObject {
   Q_INVOKABLE QString change(const QString& id, int row, const QStringList& values);
   Q_INVOKABLE void enable(const QString& id, int row, bool on);
   Q_INVOKABLE void move(const QString& id, int from, int to);
+  // A picked file or folder as someone would type it, with ~ for home.
+  Q_INVOKABLE static QString homeRelative(const QUrl& url);
   Q_INVOKABLE bool applies(const QString& id) const;
 
  signals:
