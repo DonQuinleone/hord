@@ -76,6 +76,8 @@ qt_add_qml_module(hord-app
     src/app/qml/HoldMessage.qml
     src/app/qml/Icon.qml
     src/app/qml/Main.qml
+    src/app/qml/MenuEntry.qml
+    src/app/qml/MenuSheet.qml
     ${menus}
     src/app/qml/ProjectList.qml
     src/app/qml/PushButton.qml

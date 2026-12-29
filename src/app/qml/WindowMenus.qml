@@ -60,59 +60,8 @@ MenuBar {
         background: Rectangle { color: heading.highlighted ? bar.settings.colours.text : "transparent" }
     }
 
-    component Entry: MenuItem {
-        id: entry
-        property string keys
-        property color swatch: "transparent"
-        width: parent?.width ?? implicitWidth
-        implicitWidth: name.implicitWidth + hint.implicitWidth + bar.unit * 4.4
-        implicitHeight: bar.unit * 2
-        arrow: null
-        indicator: null
-        contentItem: Item {
-            Text {
-                id: name
-                x: bar.unit * 0.4
-                anchors.verticalCenter: parent.verticalCenter
-                text: entry.text
-                color: !entry.enabled ? bar.settings.colours.soft : entry.highlighted ? bar.settings.colours.ground : bar.settings.colours.text
-                font.pixelSize: bar.unit
-            }
-            Rectangle {
-                visible: entry.swatch.a > 0
-                x: name.x + name.implicitWidth + bar.unit * 0.8
-                anchors.verticalCenter: parent.verticalCenter
-                width: bar.unit * 0.55
-                height: bar.unit * 1.25
-                radius: bar.unit * 0.12
-                color: entry.swatch
-            }
-            Text {
-                id: hint
-                anchors { right: parent.right; rightMargin: bar.unit * 0.4; verticalCenter: parent.verticalCenter }
-                text: entry.subMenu ? "›" : entry.keys
-                color: entry.highlighted ? name.color : bar.settings.colours.soft
-                font.pixelSize: bar.unit
-            }
-        }
-        background: Rectangle { color: entry.highlighted ? bar.settings.colours.text : "transparent" }
-    }
-    component Sheet: Menu {
-        id: sheet
-        delegate: Entry {}
-        background: Rectangle {
-            color: bar.settings.colours.raised
-            border { width: 2; color: bar.settings.colours.line }
-        }
-        padding: 2
-        function widen() {
-            let widest = 0;
-            for (let i = 0; i < count; ++i)
-                widest = Math.max(widest, itemAt(i).implicitWidth);
-            width = widest + 2 * padding;
-        }
-        onAboutToShow: widen()
-    }
+    component Entry: MenuEntry { settings: bar.settings; unit: bar.unit }
+    component Sheet: MenuSheet { settings: bar.settings; unit: bar.unit }
     readonly property Component menu: Component { Sheet {} }
     readonly property Component separator: Component {
         MenuSeparator {
