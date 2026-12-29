@@ -436,22 +436,21 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     App app;
     QTRY_VERIFY(app.atPrompt());
     app.settings.setKeymapName("vim");
-    app.run("echo one");
-    app.run("echo two");
-    app.run("echo three");
-    app.key(Qt::Key_Space, kCtrl | Qt::ShiftModifier);
-    QVERIFY(app.view->commandMode());
-    app.type("k");
-    QCOMPARE(app.view->first(), 1);
-    app.type("gg");
-    QCOMPARE(app.view->first(), 0);
-    app.type("vj");
-    QCOMPARE(app.view->last(), 1);
-    app.type("y");
-    QCOMPARE(QGuiApplication::clipboard()->text(), "far> echo one\none\nfar> echo two\ntwo");
-    QVERIFY(!app.view->commandMode());
-    // None of that reached the shell.
-    QCOMPARE(app.cursor(), 5);
+    // Keys in the set's chords still reach the program on their own.
+    app.type("ls");
+    QTRY_COMPARE(app.cursor(), 7);
+    auto* first = app.workspace.current();
+    app.key(Qt::Key_W, kCtrl);
+    app.type("s");
+    QTRY_VERIFY(app.atPrompt());
+    QCOMPARE(app.workspace.panes().size(), 2);
+    QVERIFY(app.workspace.current() != first);
+    // The prefix twice is the program's.
+    app.type("ab cd");
+    QTRY_COMPARE(app.cursor(), 10);
+    app.key(Qt::Key_W, kCtrl);
+    app.key(Qt::Key_W, kCtrl);
+    QTRY_COMPARE(app.cursor(), 8);
   }
 
   void choosesFromTheCommandList() {
@@ -1674,7 +1673,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       QTest::qWait(50);
       about->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + "/12-about-" + theme + ".png");
       about->close();
-      app.view->run("terminal-mode");
+      app.key(Qt::Key_Escape);
       app.shot("9-window-" + theme);
     }
     writeFile(home_.path() + "/.git", "gitdir: git\n");
@@ -1698,7 +1697,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.settings.setShowStatusBar(false);
       app.shot("16-status-hidden-" + theme);
       app.settings.setShowStatusBar(true);
-      app.view->run("terminal-mode");
+      app.key(Qt::Key_Escape);
       QTest::qWait(700);
     }
     app.settings.setTheme("dark");
@@ -1739,13 +1738,7 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       keymap.load(set, {});
       QCOMPARE(keymap.problems().join("; "), QString());
       QVERIFY(!keymap.shortcut("copy").isEmpty());
-      QVERIFY(!keymap.shortcut("command-mode").isEmpty());
     }
-    Keymap vim;
-    vim.load("vim", {});
-    QCOMPARE(vim.shortcut("previous-command", Keymap::CommandMode), "k");
-    QCOMPARE(vim.shortcut("extend-previous", Keymap::CommandMode), "K");
-    QVERIFY(vim.shortcuts("first-command", Keymap::CommandMode).contains("g g"));
     Keymap keymap;
     keymap.load("standard", QJsonObject{{"terminal", QJsonObject{{"Mod+K", QJsonValue()}, {"Mod+P", "search"}, {"Mod+Nope", "copy"}, {"F1", "fly"}}}});
     QCOMPARE(keymap.problems().size(), 2);

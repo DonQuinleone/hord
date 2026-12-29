@@ -392,8 +392,7 @@ QVariantList Settings::shortcuts() const {
     const bool changed = std::any_of(own.begin(), own.end(), [&](const QJsonValue& value) { return value.toString() == id; });
     result.append(QVariantMap{{"id", id},
                               {"label", label(id)},
-                              {"keys", keymap_.shortcut(id)},
-                              {"commandKeys", keymap_.shortcuts(id, Keymap::CommandMode).join(", ")},
+                              {"keys", keymap_.shortcuts(id).join(", ")},
                               {"changed", changed}});
   };
   for (const auto& name : macroNames()) add(kMacroPrefix + name);
