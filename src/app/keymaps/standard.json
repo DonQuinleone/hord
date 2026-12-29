@@ -76,7 +76,6 @@
     "Shift+PgDown": "page-down",
     "Shift+Home": "top",
     "Shift+End": "bottom",
-    "Ctrl+Shift+Space": "command-mode",
     "mac:Mod+1": "terminal-1", "mac:Mod+2": "terminal-2", "mac:Mod+3": "terminal-3",
     "mac:Mod+4": "terminal-4", "mac:Mod+5": "terminal-5", "mac:Mod+6": "terminal-6",
     "mac:Mod+7": "terminal-7", "mac:Mod+8": "terminal-8", "mac:Mod+9": "terminal-9",
@@ -89,19 +88,5 @@
     "linux:Ctrl+Alt+1": "project-1", "linux:Ctrl+Alt+2": "project-2", "linux:Ctrl+Alt+3": "project-3",
     "linux:Ctrl+Alt+4": "project-4", "linux:Ctrl+Alt+5": "project-5", "linux:Ctrl+Alt+6": "project-6",
     "linux:Ctrl+Alt+7": "project-7", "linux:Ctrl+Alt+8": "project-8", "linux:Ctrl+Alt+9": "project-9"
-  },
-  "command": {
-    "Up": "previous-command",
-    "Down": "next-command",
-    "Shift+Up": "extend-previous",
-    "Shift+Down": "extend-next",
-    "Home": "first-command",
-    "End": "last-command",
-    "PgUp": "page-up",
-    "PgDown": "page-down",
-    "o": "links",
-    "Return": "copy",
-    "Shift+Return": "copy-with-command",
-    "Escape": "terminal-mode"
   }
 }
