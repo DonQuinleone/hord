@@ -2135,6 +2135,23 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
     list.refresh({});
     QVERIFY(list.all().isEmpty());
   }
+
+  void readsAnsibleThroughDirenv() {
+    const auto bin = home_.path() + "/bin/";
+    const auto project = home_.path() + "/project";
+    QFile::remove(bin + "ansible-inventory");
+    QDir().mkpath(project + "/.venv/bin");
+    writeFile(project + "/ansible.cfg", {});
+    writeFile(project + "/.envrc", "source .venv/bin/activate\n");
+    writeFile(project + "/.venv/bin/ansible-inventory",
+              R"(#!/bin/sh
+echo '{"_meta": {"hostvars": {}}, "web": {"hosts": ["web1.example.com", "web2.example.com"]}}'
+)", true);
+    writeFile(bin + "direnv", "#!/bin/sh\n[ \"$1\" = exec ] || exit 2\ncd \"$2\" && shift 2 && PATH=\"$PWD/.venv/bin:$PATH\" exec \"$@\"\n", true);
+    HostList list;
+    list.refresh({{"ansible", "~/project", {}, {}}});
+    QTRY_COMPARE(list.status(), QStringList("2 hosts"));
+  }
 };
 
 int main(int argc, char** argv) {
