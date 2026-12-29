@@ -11,6 +11,8 @@
 #include <QSignalSpy>
 #include <QTest>
 
+#include <functional>
+
 #include <unistd.h>
 
 #include "app/cursortrail.h"
@@ -1549,6 +1551,57 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_VERIFY(written().contains("optionAsAlt") && written().contains("20"));
   }
 
+  void picksPathsForRemotes() {
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 20, "hosts": []})");
+    QDir().mkpath(home_.path() + "/project");
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_Comma, kMod);
+    QPointer window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QMetaObject::invokeMethod(window, "open", QVariant("hosts"));
+    // Loaders give what they make a place on screen, not a parent object.
+    const std::function<QObject*(QQuickItem*, const QString&)> named = [&](QQuickItem* item, const QString& name) -> QObject* {
+      for (auto* object : item->children())
+        if (object->objectName() == name) return object;
+      for (auto* child : item->childItems())
+        if (auto* found = named(child, name)) return found;
+      return nullptr;
+    };
+    QPointer<QObject> folders;
+    QTRY_VERIFY((folders = named(window->contentItem(), "folderPicker")));
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Return);
+    for (int i = 0; i < 6; ++i) QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Return);
+    QPointer pick = qobject_cast<QQuickItem*>(named(window->contentItem(), "pickFolder"));
+    QTRY_VERIFY(pick && pick->isVisible());
+    QMetaObject::invokeMethod(pick, "clicked");
+    QTRY_VERIFY(folders->property("visible").toBool());
+    folders->setProperty("selectedFolder", QUrl::fromLocalFile(home_.path() + "/project"));
+    QMetaObject::invokeMethod(folders, "accept");
+    QTRY_COMPARE(app.settings.hostSources().size(), 1);
+    QCOMPARE(app.settings.hostSources()[0].path, "~/project");
+    QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->property("text").toString() == "Add…");
+  }
+
+  void writesPickedPathsFromHome() {
+    const auto home = home_.path();
+    const auto path = [](const QString& file) { return Preferences::homeRelative(QUrl::fromLocalFile(file)); };
+    QCOMPARE(path(home), "~");
+    QCOMPARE(path(home + "/project/"), "~/project");
+    QCOMPARE(path(home + "x/project"), home + "x/project");
+    QCOMPARE(path("/etc/ansible"), "/etc/ansible");
+    // A desktop's dialog names the real folder where home is a link to it.
+    QVERIFY(QDir().mkpath(home + "/project"));
+    QVERIFY(QFile::link(home, home + "/link"));
+    qputenv("HOME", (home + "/link").toUtf8());
+    QCOMPARE(path(home + "/project"), "~/project");
+    // And can reach it through another link, as macOS does its temporary folders.
+    QVERIFY(QFile::link(home, home + "/alias"));
+    QCOMPARE(path(home + "/alias/project"), "~/project");
+  }
+
   void focusesAddAfterAddingOne() {
     writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 20, "hosts": []})");
     App app;
@@ -2251,6 +2304,8 @@ echo '{"_meta": {"hostvars": {}}, "web": {"hosts": ["web1.example.com", "web2.ex
 
 int main(int argc, char** argv) {
   hord::installPngDecoder();
+  // A platform theme could otherwise put a real desktop dialog on screen.
+  QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QGuiApplication app(argc, argv);
   WindowTest test;
   return QTest::qExec(&test, argc, argv);

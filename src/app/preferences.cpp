@@ -1,6 +1,8 @@
 #include "app/preferences.h"
 
 #include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
 #include <QKeySequence>
 #include <QUrl>
 
@@ -417,8 +419,8 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
                   for (const auto& id : {"ssh-config", "known-hosts", "tailscale", "netbird", "coder"}) {
                     if (const HostSource source{id, {}, {}, {}}; !sources.contains(source)) result.append({id, source.label()});
                   }
-                  result.append({"ansible", tr("Ansible inventory"), {{tr("Folder or inventory file")}}});
-                  result.append({"terraform", tr("Terraform or OpenTofu"), {{tr("Folder or state file")}}});
+                  result.append({"ansible", tr("Ansible inventory"), {{tr("Folder or inventory file")}}, true});
+                  result.append({"terraform", tr("Terraform or OpenTofu"), {{tr("Folder or state file")}}, true});
                   result.append({"command", tr("Command"), {{tr("Name")}, {tr("Command that lists hosts")}}});
                   return result;
                 },
@@ -583,7 +585,7 @@ QVariantList Preferences::ways(const QString& id) const {
     for (const auto& way : item->ways()) {
       QStringList fields;
       for (const auto& field : way.fields) fields.append(field.title);
-      result.append(QVariantMap{{"id", way.id}, {"title", way.title}, {"fields", fields}});
+      result.append(QVariantMap{{"id", way.id}, {"title", way.title}, {"fields", fields}, {"path", way.path}});
     }
   }
   return result;
@@ -609,6 +611,19 @@ void Preferences::enable(const QString& id, int row, bool on) {
 
 void Preferences::move(const QString& id, int from, int to) {
   if (const auto* item = find(id); item && item->move) item->move(from, to);
+}
+
+QString Preferences::homeRelative(const QUrl& url) {
+  const auto path = QDir::cleanPath(url.toLocalFile());
+  const auto home = QDir::cleanPath(QDir::homePath());
+  // A desktop's dialog can name the real folder where home, or a folder above it, is a link.
+  const std::pair<QString, QString> forms[] = {{path, home}, {QFileInfo(path).canonicalFilePath(), QDir(home).canonicalPath()}};
+  for (const auto& [file, root] : forms) {
+    if (file.isEmpty() || root.isEmpty()) continue;
+    if (file == root) return "~";
+    if (file.startsWith(root + '/')) return "~" + file.mid(root.size());
+  }
+  return path;
 }
 
 bool Preferences::applies(const QString& id) const {
