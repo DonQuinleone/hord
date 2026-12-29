@@ -13,9 +13,10 @@ Rectangle {
         if (!hold.action)
             return "";
         if (hold.action === "quit")
-            return qsTr("Hold %1 to quit").arg(keys);
+            return hold.twice ? qsTr("Press %1 twice to quit").arg(keys) : qsTr("Hold %1 to quit").arg(keys);
         const terminal = hold.action === "close-terminal" ? workspace.current : null;
-        return qsTr("Hold %1 to close %2").arg(keys).arg(terminal ? terminal.name : workspace.projectName);
+        const name = terminal ? terminal.name : workspace.projectName;
+        return hold.twice ? qsTr("Press %1 twice to close %2").arg(keys).arg(name) : qsTr("Hold %1 to close %2").arg(keys).arg(name);
     }
     onWantedChanged: {
         if (!wanted)
@@ -31,7 +32,7 @@ Rectangle {
     }
     visible: wanted
     implicitWidth: label.implicitWidth + unit * 4
-    implicitHeight: label.height + unit * 3.6
+    implicitHeight: label.height + unit * (hold.twice ? 2.2 : 3.6)
     radius: unit * 0.4
     color: settings.colours.raised
     border { width: 2; color: settings.colours.text }
@@ -50,6 +51,7 @@ Rectangle {
     }
     Rectangle {
         id: track
+        visible: !box.hold.twice
         anchors { left: label.left; right: label.right; bottom: parent.bottom; bottomMargin: box.unit * 1.1 }
         height: box.unit * 0.5
         radius: height / 2

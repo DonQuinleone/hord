@@ -19,14 +19,20 @@ QList<std::pair<QString, QString>> outcomes() {
           {"open", Preferences::tr("Run in a new terminal")}};
 }
 
+// The ways to close, with the keys themselves in their names.
+QList<Preferences::Option> closings(const Settings* settings, const char* action) {
+  const auto shortcut = settings->menuShortcut(action);
+  const auto keys = shortcut.isEmpty() ? Preferences::tr("the shortcut") : QKeySequence(shortcut).toString(QKeySequence::NativeText);
+  return {{"press", Preferences::tr("Press %1").arg(keys)},
+          {"double", Preferences::tr("Double press %1").arg(keys)},
+          {"hold", Preferences::tr("Hold %1").arg(keys)}};
+}
+
 }  // namespace
 
 Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* parent) : QObject(parent), settings_(settings) {
   connect(settings, &Settings::changed, this, &Preferences::changed);
-  connect(settings, &Settings::keysChanged, this, [this] {
-    nameHolds();
-    emit changed();
-  });
+  connect(settings, &Settings::keysChanged, this, &Preferences::changed);
   connect(settings->localModel(), &LocalModel::changed, this, &Preferences::changed);
   connect(workspace, &Workspace::toolsChanged, this, &Preferences::changed);
   connect(workspace, &Workspace::hostsChanged, this, &Preferences::changed);
@@ -73,15 +79,20 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Choice,
             .get = [=] { return settings->keepRunning() ? "keep" : "end"; },
             .set = [=](const QVariant& value) { settings->setKeepRunning(value == "keep"); },
-            .options = options({{"end", tr("Close terminals")}, {"keep", tr("Keep terminals running in background")}})},
-           {.id = "hold-to-quit",
-            .kind = Switch,
-            .get = [=] { return settings->holdToQuit(); },
-            .set = [=](const QVariant& value) { settings->setHoldToQuit(value.toBool()); }},
-           {.id = "hold-to-close",
-            .kind = Switch,
-            .get = [=] { return settings->holdToClose(); },
-            .set = [=](const QVariant& value) { settings->setHoldToClose(value.toBool()); }},
+            .options = options({{"end", tr("Close terminals")}, {"keep", tr("Keep terminals running in background")}}),
+            .applies = [=] { return settings->opens() == "terminals"; }},
+           {.id = "close-terminal",
+            .title = tr("To close a terminal"),
+            .kind = Choice,
+            .get = [=] { return settings->closeTerminal(); },
+            .set = [=](const QVariant& value) { settings->setCloseTerminal(value.toString()); },
+            .options = [=] { return closings(settings, "close-terminal"); }},
+           {.id = "close-hord",
+            .title = tr("To close Hord"),
+            .kind = Choice,
+            .get = [=] { return settings->closeHord(); },
+            .set = [=](const QVariant& value) { settings->setCloseHord(value.toString()); },
+            .options = [=] { return closings(settings, "quit"); }},
            {.id = "settings-file",
             .title = tr("Open Settings File"),
             .kind = Button,
@@ -503,20 +514,6 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .remove = [=](int row) { settings->removeMacro(row); }},
        }},
   };
-  nameHolds();
-}
-
-void Preferences::nameHolds() {
-  const auto keys = [&](const char* action) {
-    const auto shortcut = settings_->menuShortcut(action);
-    return shortcut.isEmpty() ? tr("the shortcut") : QKeySequence(shortcut).toString(QKeySequence::NativeText);
-  };
-  for (auto& page : pages_) {
-    for (auto& item : page.items) {
-      if (item.id == "hold-to-quit") item.title = tr("Hold %1 to quit").arg(keys("quit"));
-      if (item.id == "hold-to-close") item.title = tr("Hold %1 to close a terminal").arg(keys("close-terminal"));
-    }
-  }
 }
 
 QVariantList Preferences::described() const {

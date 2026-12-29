@@ -235,13 +235,13 @@ Terraform state can hold secrets. Hord reads it from the program's output, and k
 
 For the third choice, Hord saves what each terminal showed when you quit. That can include anything secret that was on screen. The files are in `~/.local/share/hord/history` on Linux and `~/Library/Application Support/hord/history` on macOS, only your account can read them, and closing a terminal or changing the setting deletes them.
 
-"When Hord closes" can keep terminals running in the background instead of closing them. Those always come back as they were, whichever choice you made above, until you restart the computer.
+With "Restore projects and terminals", "When Hord closes" can keep terminals running in the background instead of closing them. Those come back as they were until you restart the computer. With any other choice, terminals close when Hord closes, and any that were still running close when it opens.
 
 "Default window position" opens the window where it was in the previous session, or always maximised or in full screen.
 
 ![The General settings](images/settings-general.png)
 
-Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. General has a switch for each, such as "Hold ⌘Q to quit" and "Hold ⌘W to close a terminal", so you can keep one and turn off the other.
+Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. "To close a terminal" and "To close Hord" under General each choose instead to press the shortcut once, such as ⌘W, or twice. Pressed twice, the first press only says so, and a second within the system's double-click time, or at least 0.6 seconds, acts.
 
 ![Hold Cmd+W to close the terminal](images/hold-dark.png)
 
@@ -380,8 +380,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "keepRunning": true,
   "opens": "terminals",
   "window": "maximised",
-  "holdToQuit": true,
-  "holdToClose": false,
+  "closeTerminal": "double",
+  "closeHord": "hold",
   "animations": true,
   "markCommands": true,
   "redact": true,
@@ -413,6 +413,8 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `cursor` is `block`, `bar`, `underline` or `outline`. `cursorColour` is `theme`, a project colour (`teal`, `orange`, `green`, `purple`, `pink`, `gold`, `blue` or `grey`) or any colour such as `#ff8800`. `cursorBlink` is `program`, `on` or `off`, and `cursorAnimation` is `blink`, `fade`, `pulse` or `glow`. `cursorTrail` is `off`, `smear`, `comet`, `sparks`, `echo` or `ripple`, and `cursorTrailLength` is `short` or `long`.
 - `projectWidth` is the width of the project list, in multiples of its text size.
 - `keymap` is `standard`, `vim`, `emacs` or `tmux`.
+- `closeTerminal` and `closeHord` are `press`, `double` or `hold`. They take over from `holdToClose` and `holdToQuit`, which are still read when they are missing: `true` means `hold` and `false` means `press`.
+- `keepRunning` counts only when `opens` is `terminals`.
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.
 - `hosts` lists sources: `ssh-config`, `known-hosts`, `ansible`, `terraform`, `tailscale`, `netbird`, `coder` or `command`.
 - `markedHosts` takes what follows `ssh`, or the name of a group or source as Hord shows it.

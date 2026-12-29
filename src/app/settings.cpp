@@ -576,6 +576,11 @@ QVariantMap Settings::glass() const {
   return result;
 }
 
+// Before there was a choice, a switch said whether to hold.
+QString Settings::closing(const QString& key, const QString& before) const {
+  return value(key, value(before, true).toBool() ? "hold" : "press").toString();
+}
+
 QVariantMap Settings::look(bool dark) const {
   const auto* theme = Theme::find(dark ? darkTheme() : lightTheme());
   if (!theme) theme = &Theme::all()[dark ? 0 : 1];
