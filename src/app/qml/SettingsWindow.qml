@@ -655,6 +655,7 @@ Window {
             function addPath(url) {
                 fields.itemAt(0).text = window.preferences.homeRelative(url);
                 add();
+                (problem.text ? fields.itemAt(0) : adding).forceActiveFocus();
             }
             function choose(chosen) {
                 way = chosen;

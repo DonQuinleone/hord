@@ -607,9 +607,12 @@ void Preferences::move(const QString& id, int from, int to) {
 
 QString Preferences::homeRelative(const QUrl& url) {
   const auto path = QDir::cleanPath(url.toLocalFile());
-  const auto home = QDir::cleanPath(QDir::homePath());
-  if (path == home) return "~";
-  return path.startsWith(home + '/') ? "~" + path.mid(home.size()) : path;
+  // A desktop's dialog can name the real folder where home is a link to it.
+  for (const auto& home : {QDir::cleanPath(QDir::homePath()), QDir(QDir::homePath()).canonicalPath()}) {
+    if (path == home) return "~";
+    if (path.startsWith(home + '/')) return "~" + path.mid(home.size());
+  }
+  return path;
 }
 
 bool Preferences::applies(const QString& id) const {

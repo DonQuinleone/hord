@@ -1565,6 +1565,20 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QMetaObject::invokeMethod(folders, "accept");
     QTRY_COMPARE(app.settings.hostSources().size(), 1);
     QCOMPARE(app.settings.hostSources()[0].path, "~/project");
+    QTRY_VERIFY(window->activeFocusItem() && window->activeFocusItem()->property("text").toString() == "Add…");
+  }
+
+  void writesPickedPathsFromHome() {
+    const auto home = home_.path();
+    const auto path = [](const QString& file) { return Preferences::homeRelative(QUrl::fromLocalFile(file)); };
+    QCOMPARE(path(home), "~");
+    QCOMPARE(path(home + "/project/"), "~/project");
+    QCOMPARE(path(home + "x/project"), home + "x/project");
+    QCOMPARE(path("/etc/ansible"), "/etc/ansible");
+    // A desktop's dialog names the real folder where home is a link to it.
+    QVERIFY(QFile::link(home, home + "/link"));
+    qputenv("HOME", (home + "/link").toUtf8());
+    QCOMPARE(path(home + "/project"), "~/project");
   }
 
   void focusesAddAfterAddingOne() {
@@ -2197,6 +2211,8 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
 
 int main(int argc, char** argv) {
   hord::installPngDecoder();
+  // A platform theme could otherwise put a real desktop dialog on screen.
+  QCoreApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QGuiApplication app(argc, argv);
   WindowTest test;
   return QTest::qExec(&test, argc, argv);
