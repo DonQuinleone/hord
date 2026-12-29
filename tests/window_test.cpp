@@ -1489,6 +1489,9 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     // One Add button, with a menu of the kinds of source.
     tab(2);
     press(Qt::Key_Return);
+    press(Qt::Key_Escape);
+    QTRY_COMPARE(window->activeFocusItem()->property("text").toString(), "Add…");
+    press(Qt::Key_Return);
     for (int i = 0; i < 6; ++i) press(Qt::Key_Down);
     press(Qt::Key_Return);
     type("/nowhere");
@@ -1527,6 +1530,23 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_VERIFY(app.workspace.hostStatus().isEmpty());
     QCOMPARE(app.settings.optionAsAlt(), "both");
     QTRY_VERIFY(written().contains("optionAsAlt") && written().contains("20"));
+  }
+
+  void focusesAddAfterAddingOne() {
+    writeFile(home_.path() + "/settings.json", R"({"theme": "dark", "fontSize": 20, "hosts": []})");
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.key(Qt::Key_Comma, kMod);
+    QPointer window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowActive(window));
+    QMetaObject::invokeMethod(window, "open", QVariant("hosts"));
+    QTest::keyClick(window, Qt::Key_Tab);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTest::keyClick(window, Qt::Key_Down);
+    QTest::keyClick(window, Qt::Key_Return);
+    QTRY_COMPARE(app.settings.hostSources().size(), 1);
+    // The menu has one kind fewer now, and the keys go back to its button.
+    QTRY_COMPARE(window->activeFocusItem()->property("text").toString(), "Add…");
   }
 
   void hasMenusInTheWindow() {
