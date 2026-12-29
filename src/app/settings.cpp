@@ -371,6 +371,29 @@ void Settings::removeStartProject(int index) {
   setStartProjects(list);
 }
 
+QStringList Settings::redactPatterns() const {
+  QStringList result;
+  for (const auto& glob : value("redactPatterns", QJsonArray()).toArray()) result.append(glob.toString());
+  return result;
+}
+
+QString Settings::addRedactPattern(const QString& glob) {
+  const auto added = glob.trimmed();
+  if (added.isEmpty()) return tr("Pattern missing");
+  if (added.contains(QRegularExpression(R"(\s)"))) return tr("A pattern matches one word, without spaces");
+  auto list = redactPatterns();
+  if (list.contains(added)) return tr("There is a pattern %1").arg(added);
+  set("redactPatterns", QJsonArray::fromStringList(list << added));
+  return {};
+}
+
+void Settings::removeRedactPattern(int index) {
+  auto list = redactPatterns();
+  if (index < 0 || index >= list.size()) return;
+  list.removeAt(index);
+  set("redactPatterns", QJsonArray::fromStringList(list));
+}
+
 void Settings::removeTool(int index) {
   auto list = tools();
   if (index < 0 || index >= list.size()) return;

@@ -151,6 +151,14 @@ class Settings : public QObject {
   void setNewestFirst(bool on) { set("newestFirst", on); }
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
+  bool redact() const { return value("redact", false).toBool(); }
+  void setRedact(bool on) { set("redact", on); }
+  // Globs for more words to hide, such as *@example.com.
+  QStringList redactPatterns() const;
+  // The Ollama model that looks for what the patterns miss: none picks the
+  // smallest, and "none" asks no model.
+  QString redactModel() const { return value("redactModel", "").toString(); }
+  void setRedactModel(const QString& name) { set("redactModel", name); }
   QList<HostSource> hostSources() const;
   QList<StatusPart> statusParts() const;
   QList<Macro> macros() const;
@@ -172,6 +180,8 @@ class Settings : public QObject {
   Q_INVOKABLE void removeTool(int index);
   QString addStartProject(const QString& name, const QString& folder);
   void removeStartProject(int index);
+  QString addRedactPattern(const QString& glob);
+  void removeRedactPattern(int index);
 
   // Every action with its label and its shortcuts in both modes.
   QVariantList shortcuts() const;

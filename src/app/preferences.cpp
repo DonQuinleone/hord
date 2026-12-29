@@ -200,6 +200,24 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Switch,
             .get = [=] { return settings->newestFirst(); },
             .set = [=](const QVariant& value) { settings->setNewestFirst(value.toBool()); }},
+           {.id = "redact",
+            .title = tr("Hide secrets in what is copied"),
+            .kind = Switch,
+            .get = [=] { return settings->redact(); },
+            .set = [=](const QVariant& value) { settings->setRedact(value.toBool()); }},
+           {.id = "redact-patterns",
+            .title = tr("Also hide words like"),
+            .kind = List,
+            .rows =
+                [=] {
+                  QList<Row> result;
+                  for (const auto& glob : settings->redactPatterns()) result.append({glob, {}});
+                  return result;
+                },
+            .fields = {{tr("Pattern, such as *@example.com")}},
+            .add = [=](const QStringList& values) { return settings->addRedactPattern(values.value(0)); },
+            .remove = [=](int row) { settings->removeRedactPattern(row); },
+            .applies = [=] { return settings->redact(); }},
 #ifdef Q_OS_MACOS
            {.id = "option-as-alt",
             .title = tr("Option key as Alt"),

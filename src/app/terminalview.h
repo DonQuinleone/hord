@@ -14,6 +14,7 @@
 #include <QtQml/qqmlregistration.h>
 
 #include "app/keys.h"
+#include "app/redact.h"
 #include "app/session.h"
 #include "app/settings.h"
 
@@ -170,6 +171,7 @@ class TerminalView : public QQuickItem {
 
   QPointer<Session> session_;
   QPointer<Settings> settings_;
+  Redactor redactor_;
   QColor accent_;
   KeyEncoder keys_;
   GhosttyMouseEncoder mouseEncoder_ = nullptr;
