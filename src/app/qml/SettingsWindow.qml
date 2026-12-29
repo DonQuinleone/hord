@@ -578,23 +578,32 @@ Window {
                     }
                 }
             }
-            Flow {
-                width: parent.width
-                spacing: window.unit * 0.6
+            Press {
+                id: adding
                 visible: list.ways.length
-                Repeater {
-                    model: list.ways
-                    delegate: Press {
-                        required property var modelData
-                        text: "+ " + modelData.title + (modelData.fields.length ? "…" : "")
-                        Accessible.name: qsTr("Add %1").arg(modelData.title)
-                        onClicked: {
-                            list.way = modelData;
-                            if (!modelData.fields.length)
-                                list.add();
-                            else
-                                fields.itemAt(0).forceActiveFocus();
+                text: qsTr("Add…")
+                onClicked: kinds.popup(adding, 0, adding.height)
+                MenuSheet {
+                    id: kinds
+                    settings: window.settings
+                    unit: window.unit
+                    Instantiator {
+                        model: list.ways
+                        delegate: MenuEntry {
+                            required property var modelData
+                            settings: window.settings
+                            unit: window.unit
+                            text: modelData.title + (modelData.fields.length ? "…" : "")
+                            onTriggered: {
+                                list.way = modelData;
+                                if (!modelData.fields.length)
+                                    list.add();
+                                else
+                                    fields.itemAt(0).forceActiveFocus();
+                            }
                         }
+                        onObjectAdded: (index, entry) => kinds.insertItem(index, entry)
+                        onObjectRemoved: (index, entry) => kinds.removeItem(entry)
                     }
                 }
             }

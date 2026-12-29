@@ -1486,7 +1486,10 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     const auto tab = [&](int times) {
       for (int i = 0; i < times; ++i) press(Qt::Key_Tab);
     };
-    tab(7);
+    // One Add button, with a menu of the kinds of source.
+    tab(2);
+    press(Qt::Key_Return);
+    for (int i = 0; i < 6; ++i) press(Qt::Key_Down);
     press(Qt::Key_Return);
     type("/nowhere");
     press(Qt::Key_Return);
@@ -1498,7 +1501,7 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QTRY_COMPARE(app.workspace.hostStatus(), QStringList({"2 hosts", "2 hosts"}));
     // Marking a whole group covers the hosts in it.
     open("hosts");
-    tab(12);
+    tab(5);
     press(Qt::Key_Return);
     type("ansible web");
     press(Qt::Key_Return);
