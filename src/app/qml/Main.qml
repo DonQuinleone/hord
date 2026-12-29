@@ -53,7 +53,7 @@ Window {
             return number[1] === "terminal" ? workspace.selectTerminal(Number(number[2])) : workspace.selectProject(Number(number[2]));
         switch (id) {
         case "search": return searchBox.search("", []);
-        case "confirm-paste": return searchBox.search("paste", []);
+        case "confirm-paste": return searchBox.search("paste", [terminal.unsafePaste()]);
         case "commands": return searchBox.search("commands", terminal.commands());
         case "links": return searchBox.search("links", terminal.links());
         case "theme":

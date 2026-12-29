@@ -7,14 +7,19 @@
 
 #include <QAccessible>
 #include <QClipboard>
+#include <QDateTime>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFontMetricsF>
 #include <QGuiApplication>
 #include <QHash>
+#include <QMimeData>
 #include <QQuickWindow>
+#include <QRegularExpression>
 #include <QSGGeometryNode>
 #include <QSGImageNode>
 #include <QSGVertexColorMaterial>
+#include <QStandardPaths>
 #include <QStyleHints>
 #include <QUrl>
 #include <QWheelEvent>
@@ -127,6 +132,27 @@ QImage readImage(GhosttyKittyGraphics graphics, uint32_t id) {
   }
 }
 
+QString quoted(const QString& path) {
+  static const QRegularExpression plain("^[A-Za-z0-9_@%+=:,./-]+$");
+  return plain.match(path).hasMatch() ? path : "'" + QString(path).replace("'", "'\\''") + "'";
+}
+
+// Programs such as Claude Code take an image by its path. Those pasted a day
+// ago have been read by now.
+QString keep(const QImage& image) {
+  const QDir directory(qEnvironmentVariableIsSet("HORD_HOME") ? Settings::directory() + "/pastes"
+                                                              : QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/hord/pastes");
+  if (image.isNull() || !directory.mkpath(".") || !QFile::setPermissions(directory.path(), QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner)) return {};
+  const auto now = QDateTime::currentDateTime();
+  for (const auto& old : directory.entryInfoList({"hord-paste-*.png"}, QDir::Files))
+    if (old.lastModified().secsTo(now) > 24 * 60 * 60) QFile::remove(old.filePath());
+  QFile file(directory.filePath(now.toString("'hord-paste-'yyyyMMdd-HHmmss-zzz'.png'")));
+  if (!file.open(QIODevice::WriteOnly | QIODevice::NewOnly, QFile::ReadOwner | QFile::WriteOwner)) return {};
+  if (image.save(&file, "PNG")) return file.fileName();
+  file.remove();
+  return {};
+}
+
 }  // namespace
 
 // Transform nodes throughout: the software renderer forgets the position of
@@ -166,6 +192,7 @@ struct TerminalView::Scene : QSGTransformNode {
 TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   setFlag(ItemHasContents);
   setFlag(ItemAcceptsInputMethod);
+  setFlag(ItemAcceptsDrops);
   setAcceptedMouseButtons(Qt::AllButtons);
   setActiveFocusOnTab(true);
   setCursor(Qt::IBeamCursor);
@@ -613,12 +640,44 @@ void TerminalView::copy(bool withCommand) {
   }
 }
 
-void TerminalView::paste(bool sure) {
-  const auto text = QGuiApplication::clipboard()->text().toUtf8();
+// Files go in as their paths, as in other terminals. A file copied in a file
+// manager also comes with its name as text.
+QString TerminalView::pasted(const QMimeData* data) {
+  if (!data) return {};
+  QStringList paths;
+  for (const auto& url : data->urls())
+    if (url.isLocalFile()) paths.append(quoted(url.toLocalFile()));
+  if (!paths.isEmpty()) return paths.join(' ');
+  if (data->hasText()) return data->text();
+  if (!data->hasImage()) return {};
+  const auto path = keep(qvariant_cast<QImage>(data->imageData()));
+  if (path.isEmpty()) emit message(tr("The image could not be kept"));
+  return path.isEmpty() ? path : quoted(path);
+}
+
+void TerminalView::paste(const QString& text, bool sure) {
   if (!session_ || text.isEmpty()) return;
-  if (!session_->paste(text, sure)) return emit action("confirm-paste");
+  if (!session_->paste(text.toUtf8(), sure)) {
+    unsafe_ = text;
+    return emit action("confirm-paste");
+  }
   leaveSelection();
   scrollToPrompt();
+}
+
+void TerminalView::dragEnterEvent(QDragEnterEvent* event) { dragMoveEvent(event); }
+
+void TerminalView::dragMoveEvent(QDragMoveEvent* event) {
+  const auto* data = event->mimeData();
+  if (data->hasUrls() || data->hasText() || data->hasImage()) event->acceptProposedAction();
+  else event->ignore();
+}
+
+void TerminalView::dropEvent(QDropEvent* event) {
+  event->acceptProposedAction();
+  // So that the question about a paste that runs goes to this terminal.
+  forceActiveFocus();
+  paste(pasted(event->mimeData()));
 }
 
 bool TerminalView::run(const QString& id) {
@@ -639,8 +698,8 @@ bool TerminalView::run(const QString& id) {
     else showCommand(target);
   } else if (id == "copy") copy(false);
   else if (id == "copy-with-command") copy(true);
-  else if (id == "paste") paste();
-  else if (id == "paste-anyway") paste(true);
+  else if (id == "paste") paste(pasted(QGuiApplication::clipboard()->mimeData()));
+  else if (id == "paste-anyway") paste(std::exchange(unsafe_, {}), true);
   else if (id == "command-mode") {
     commandMode_ = true;
     if (first_ < 0 && commandCount() > 0) showCommand(commandCount() - 1);

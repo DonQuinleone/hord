@@ -2,9 +2,7 @@
 
 #include <algorithm>
 
-#include <QClipboard>
 #include <QDesktopServices>
-#include <QGuiApplication>
 #include <QRegularExpression>
 #include <QUrl>
 
@@ -78,7 +76,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     return;
   }
   if (choice_ == "paste") {
-    const int lines = int(QGuiApplication::clipboard()->text().trimmed().count('\n')) + 1;
+    const int lines = int(commands_.value(0).toString().trimmed().count('\n')) + 1;
     add({{}, tr("Paste %1").arg(lineCount(lines)), {}, {}, -1, [this] { emit action("paste-anyway"); }});
     add({{}, tr("Cancel"), {}, {}, -1, [] {}});
     return;
