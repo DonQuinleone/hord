@@ -44,25 +44,6 @@ bash, zsh and fish tell Hord where each prompt, command and output begins, so a 
 
 For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make hosts exact as well, add them to "Mark commands on" under Hosts in the settings: a single host, an Ansible group, or everything from one source. Hord then sends the script along with each new connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
 
-## Command mode
-
-Ctrl+Shift+Space enters command mode, where single keys move and copy. What the keys are depends on the shortcut set.
-
-| Action | Standard | Vim | Emacs | tmux |
-| --- | --- | --- | --- | --- |
-| Previous or next command | Up, Down | k, j | p, n | k, j |
-| Extend to previous or next | Shift+Up, Shift+Down | K, J | P, N | K, J |
-| Start or stop extending | | v | Ctrl+Space | Space |
-| First or last command | Home, End | g g, G | Alt+<, Alt+> | g, G |
-| Copy output | Return | y | w or Alt+W | Return |
-| Copy with the command | Shift+Return | Y | W | Shift+Return |
-| Find a command | | / | Ctrl+S | / |
-| Leave | Escape | i, a, q or Escape | q, Ctrl+G or Escape | q or Escape |
-
-Vim's command mode also has h and l for terminals, H and L for projects, p to paste, : to search, and Ctrl+U, Ctrl+D, Ctrl+B and Ctrl+F to scroll.
-
-The keys in the Standard column work in every set. Choose a set under Keyboard in the settings.
-
 ## Find anything
 
 Cmd+K searches open terminals, hosts, new terminals and every action with its shortcut.
@@ -75,7 +56,7 @@ Web and mail addresses are underlined and bold, and so are links that programs m
 
 - An address that goes over several lines is one link, whichever line you click. That includes one that a program broke itself, for example in a tmux pane or with an indent.
 - When a link's text isn't its address, holding the keys over it shows where it goes.
-- Cmd+L, or Ctrl+Shift+L on Linux, lists the links in the terminal, newest first. In command mode, press `o`.
+- Cmd+L, or Ctrl+Shift+L on Linux, lists the links in the terminal, newest first.
 
 Only web and mail addresses open. Links to files don't, so nothing a program prints can make a click start something on your computer.
 
@@ -122,17 +103,15 @@ Drag the edge of the list to resize it, and double-click the edge to go back to 
 
 A word beside a terminal says what happened while you were elsewhere: Done after a command that took more than five seconds, Bell, Waiting when an AI tool wants you, and Ended. Press Return in an ended terminal to start it again.
 
-The tmux set uses Ctrl+B as its prefix: c, n, p, w, s, &, comma and the numbers do what tmux users expect, and Ctrl+B [ enters command mode.
-
 ## Splits
 
-| Action | macOS | Linux | Vim, in command mode |
-| --- | --- | --- | --- |
-| Split right | Cmd+D | Ctrl+Shift+D | Ctrl+W v |
-| Split down | Cmd+Shift+D | Ctrl+Alt+Shift+D | Ctrl+W s |
-| Go to the split on one side | Ctrl+Cmd+arrow | Ctrl+Alt+arrow | Ctrl+W h, j, k or l |
-| Bigger or smaller split | Ctrl+Cmd+=, Ctrl+Cmd+- | Ctrl+Alt+=, Ctrl+Alt+- | Ctrl+W +, Ctrl+W - |
-| Zoom split | Cmd+Shift+Return | Ctrl+Alt+Shift+Return | Ctrl+W o |
+| Action | macOS | Linux |
+| --- | --- | --- |
+| Split right | Cmd+D | Ctrl+Shift+D |
+| Split down | Cmd+Shift+D | Ctrl+Alt+Shift+D |
+| Go to the split on one side | Ctrl+Cmd+arrow | Ctrl+Alt+arrow |
+| Bigger or smaller split | Ctrl+Cmd+=, Ctrl+Cmd+- | Ctrl+Alt+=, Ctrl+Alt+- |
+| Zoom split | Cmd+Shift+Return | Ctrl+Alt+Shift+Return |
 
 A split opens a new terminal beside the one you are in, or below it, in the same folder. The one that gets your typing has a frame in the project's colour. Click another to go to it, and drag the line between two to resize them.
 
@@ -142,7 +121,34 @@ Zoom split gives the whole window to one terminal until you press it again or go
 
 Each split is an ordinary terminal in the project list, with its own number. Going to any of them shows them all, and closing one gives its room to the terminal it was split with. A terminal that you move to another project leaves its split. Splits come back when Hord opens if their terminals do.
 
-In the tmux set, Ctrl+B with %, ", an arrow, z and x do what tmux users expect.
+The vim, emacs and tmux sets have their own keys for splits, under Shortcut sets.
+
+## Shortcut sets
+
+Choose a set under Keyboard in the settings. Every set keeps the shortcuts above, and the vim, emacs and tmux sets add their own keys behind a prefix, in that tool's way: Ctrl+W for vim, Ctrl+X for emacs and Ctrl+B for tmux. Press the prefix, let go, then press the next key. A key after the prefix that is not in the set does nothing.
+
+| Action | Vim | Emacs | tmux |
+| --- | --- | --- | --- |
+| New terminal | Ctrl+W n | Ctrl+X Ctrl+F | Ctrl+B c |
+| Close terminal | Ctrl+W c or q | Ctrl+X k or 0 | Ctrl+B x or & |
+| Split right | Ctrl+W v | Ctrl+X 3 | Ctrl+B % |
+| Split down | Ctrl+W s | Ctrl+X 2 | Ctrl+B " |
+| Go to the split on one side | Ctrl+W h, j, k or l | | Ctrl+B arrow |
+| Bigger or smaller split | Ctrl+W +, Ctrl+W - | Ctrl+X ^ or }, Ctrl+X { | |
+| Zoom split | Ctrl+W o | Ctrl+X 1 | Ctrl+B z |
+| Next or previous terminal | Ctrl+W w, Ctrl+W W | Ctrl+X o or Right, Ctrl+X Left | Ctrl+B n or o, Ctrl+B p |
+| Terminal 1 to 9 | | | Ctrl+B 1 to Ctrl+B 9 |
+| Next or previous project | | | Ctrl+B ), Ctrl+B ( |
+| Previous or next command | | Ctrl+X [, Ctrl+X ] | |
+| Find anything | Ctrl+W / | Ctrl+X b | Ctrl+B w |
+| Rename terminal or project | | | Ctrl+B comma, Ctrl+B $ |
+| Show or hide the project list | | | Ctrl+B s |
+| Paste | | | Ctrl+B ] |
+| Scroll a page up | | | Ctrl+B Page Up |
+| See every shortcut | | | Ctrl+B ? |
+| Send the prefix to the program | Ctrl+W Ctrl+W | Ctrl+X Ctrl+X | Ctrl+B Ctrl+B |
+
+Ctrl here is the Control key on macOS too. A prefix belongs to Hord, so a program that uses the same key gets it only when you press it twice. In the vim set that is Ctrl+W, which deletes the word before the cursor in most shells and starts vim's own window commands. In the emacs set it is Ctrl+X, which starts two-key commands in shells and in emacs, and quits nano. Every other key goes to the program as usual.
 
 ## AI tools
 

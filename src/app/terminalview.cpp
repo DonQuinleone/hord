@@ -520,7 +520,6 @@ void TerminalView::step(int by, bool extend) {
 }
 
 void TerminalView::leaveSelection() {
-  commandMode_ = false;
   extending_ = false;
   first_ = last_ = anchor_ = -1;
   if (settings_) settings_->keymap().reset();
@@ -579,10 +578,6 @@ void TerminalView::copy(bool withCommand) {
     glow_.setDuration(kGlowFor * settings_->motion());
     glow_.start();
   }
-  if (commandMode_ && first_ >= 0) {
-    leaveSelection();
-    scrollToPrompt();
-  }
 }
 
 void TerminalView::paste(bool sure) {
@@ -613,23 +608,13 @@ bool TerminalView::run(const QString& id) {
   else if (id == "copy-with-command") copy(true);
   else if (id == "paste") paste();
   else if (id == "paste-anyway") paste(true);
-  else if (id == "command-mode") {
-    commandMode_ = true;
-    if (first_ < 0 && commandCount() > 0) showCommand(commandCount() - 1);
-    emit selectionChanged();
-  } else if (id == "terminal-mode") {
-    leaveSelection();
-    clearTextSelection();
-    scrollToPrompt();
-  } else if (id == "page-up") scrollBy(-std::max(1, lines_ - 1));
+  else if (id == "page-up") scrollBy(-std::max(1, lines_ - 1));
   else if (id == "page-down") scrollBy(std::max(1, lines_ - 1));
   else if (id == "half-page-up") scrollBy(-std::max(1, lines_ / 2));
   else if (id == "half-page-down") scrollBy(std::max(1, lines_ / 2));
   else if (id == "top") scrollTo(0);
   else if (id == "bottom") scrollTo(std::numeric_limits<qint64>::max());
-  else if (id == "send-prefix") {
-    if (session_) session_->send("\x02");
-  } else return false;
+  else return false;
   return true;
 }
 
@@ -659,15 +644,20 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
   aim(event->modifiers() | modifierOf(event->key()));
   if (!settings_) return;
   showCursor();
-  // Without a mode, a jump is left by typing or with Escape.
-  if (!commandMode_ && first_ >= 0 && event->key() == Qt::Key_Escape) return void(run("terminal-mode"));
-  const auto match = settings_->keymap().press(*event, commandMode_ ? Keymap::CommandMode : Keymap::TerminalMode);
-  if (!match.action.isEmpty()) {
+  // A jump is left by typing or with Escape.
+  if (first_ >= 0 && event->key() == Qt::Key_Escape) {
+    leaveSelection();
+    clearTextSelection();
+    return scrollToPrompt();
+  }
+  const auto match = settings_->keymap().press(*event);
+  // The prefix pressed twice goes to the program, so it falls through.
+  if (!match.action.isEmpty() && match.action != "send-prefix") {
     if (!run(match.action)) emit action(match.action);
     return;
   }
   if (!match.pending && !session_ && (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter)) return emit action("new-shell");
-  if (match.pending || commandMode_ || !session_) return;
+  if (match.pending || !session_) return;
   if (session_->ended()) {
     if (event->key() == Qt::Key_Return || event->key() == Qt::Key_Enter) session_->send("\r");
     return;
@@ -685,13 +675,13 @@ void TerminalView::keyPressEvent(QKeyEvent* event) {
 void TerminalView::keyReleaseEvent(QKeyEvent* event) {
   event->accept();
   aim(event->modifiers() & ~modifierOf(event->key()));
-  if (commandMode_ || !handle() || event->isAutoRepeat()) return;
+  if (!handle() || event->isAutoRepeat()) return;
   const auto bytes = keys_.encode(handle(), *event, true, settings_->optionAsAlt());
   if (!bytes.isEmpty()) session_->report(bytes);
 }
 
 void TerminalView::inputMethodEvent(QInputMethodEvent* event) {
-  if (!commandMode_ && session_ && !event->commitString().isEmpty()) {
+  if (session_ && !event->commitString().isEmpty()) {
     leaveSelection();
     scrollToPrompt();
     session_->send(event->commitString().toUtf8());
@@ -1044,7 +1034,7 @@ QSGNode* TerminalView::updatePaintNode(QSGNode* node, UpdatePaintNodeData*) {
   drawCursor(scene, theme, cursor);
 
   const auto when = settings_->cursorBlink();
-  const bool blinks = cursor.visible && hasActiveFocus() && !commandMode_ && !session_->ended() && (when == "on" || (when != "off" && cursor.blinking));
+  const bool blinks = cursor.visible && hasActiveFocus() && !session_->ended() && (when == "on" || (when != "off" && cursor.blinking));
   // A blink changes twice a period, and the others all the time.
   const int every = settings_->cursorAnimation() == "blink" ? int(period * 500) : 33;
   if (blinks != blink_.isActive() || (blinks && blink_.interval() != every)) {
@@ -1063,7 +1053,7 @@ bool TerminalView::cursorShown(const GhosttyRenderStateCursor& cursor) const {
 }
 
 bool TerminalView::cursorSolid(const GhosttyRenderStateCursor& cursor) const {
-  return cursorShown(cursor) && hasActiveFocus() && !commandMode_ && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
+  return cursorShown(cursor) && hasActiveFocus() && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BLOCK;
 }
 
 void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const GhosttyRenderStateColors& theme, const GhosttyRenderStateCursor& cursor) {
@@ -1203,7 +1193,7 @@ void TerminalView::drawTrail(Scene* scene, const GhosttyRenderStateColors& theme
                        : cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE ? QRectF(at + QPointF(0, height - line), QSizeF(width, line))
                                                                                : QRectF(at, QSizeF(width, height));
   if (style == "off") trail_.reset();
-  else if (!hasActiveFocus() || commandMode_) trail_.settle(shape);
+  else if (!hasActiveFocus()) trail_.settle(shape);
   else trail_.follow(shape, cell_, style, settings_->cursorTrailLength() == "long", seconds());
   auto triangles = trail_.triangles();
   if (light_.glow > 0) addHalo(triangles, shape, height * 0.45, float(0.45 * light_.glow));
@@ -1220,7 +1210,7 @@ void TerminalView::drawCursor(Scene* scene, const GhosttyRenderStateColors& them
     const auto add = [&](int atX, int atY, int w, int h) {
       quads.push_back({int16_t(x + atX), int16_t(y + atY), int16_t(w), int16_t(h), blend({}, colour(theme.cursor_has_value ? theme.cursor : theme.foreground), light_.level)});
     };
-    const bool active = hasActiveFocus() && !commandMode_;
+    const bool active = hasActiveFocus();
     if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_BAR) {
       add(0, 0, line, height);
     } else if (active && cursor.visual_style == GHOSTTY_CURSOR_STYLE_UNDERLINE) {

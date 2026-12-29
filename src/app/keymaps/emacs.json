@@ -1,20 +1,20 @@
 {
-  "command": {
-    "p": "previous-command",
-    "n": "next-command",
-    "P": "extend-previous",
-    "N": "extend-next",
-    "Ctrl+Space": "extend",
-    "Alt+W": "copy",
-    "w": "copy",
-    "W": "copy-with-command",
-    "Ctrl+V": "page-down",
-    "Alt+V": "page-up",
-    "Alt+<": "first-command",
-    "Alt+>": "last-command",
-    "Ctrl+S": "commands",
-    "Alt+X": "search",
-    "Ctrl+G": "terminal-mode",
-    "q": "terminal-mode"
+  "terminal": {
+    "Ctrl+X Ctrl+X": "send-prefix",
+    "Ctrl+X Ctrl+F": "new-shell",
+    "Ctrl+X k": "close-terminal",
+    "Ctrl+X 0": "close-terminal",
+    "Ctrl+X 1": "zoom-split",
+    "Ctrl+X 2": "split-down",
+    "Ctrl+X 3": "split-right",
+    "Ctrl+X ^": "bigger-split",
+    "Ctrl+X }": "bigger-split",
+    "Ctrl+X {": "smaller-split",
+    "Ctrl+X o": "next-terminal",
+    "Ctrl+X Right": "next-terminal",
+    "Ctrl+X Left": "previous-terminal",
+    "Ctrl+X b": "search",
+    "Ctrl+X [": "previous-command",
+    "Ctrl+X ]": "next-command"
   }
 }

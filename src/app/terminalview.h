@@ -24,7 +24,6 @@ class TerminalView : public QQuickItem {
   Q_PROPERTY(Session* session READ session WRITE setSession NOTIFY sessionChanged)
   Q_PROPERTY(Settings* settings READ settings WRITE setSettings NOTIFY settingsChanged)
   Q_PROPERTY(QColor accent MEMBER accent_ WRITE setAccent NOTIFY accentChanged)
-  Q_PROPERTY(bool commandMode READ commandMode NOTIFY selectionChanged)
   Q_PROPERTY(int commandCount READ commandCount NOTIFY selectionChanged)
   Q_PROPERTY(int first READ first NOTIFY selectionChanged)
   Q_PROPERTY(int last READ last NOTIFY selectionChanged)
@@ -43,7 +42,6 @@ class TerminalView : public QQuickItem {
   void setSettings(Settings* settings);
   void setAccent(const QColor& accent);
 
-  bool commandMode() const { return commandMode_; }
   int commandCount() const;
   int first() const { return first_; }
   int last() const { return last_; }
@@ -208,7 +206,6 @@ class TerminalView : public QQuickItem {
   CursorTrail trail_;
   bool redraw_ = true;
 
-  bool commandMode_ = false;
   int first_ = -1, last_ = -1, anchor_ = -1;
   bool extending_ = false;
   bool dragging_ = false;
