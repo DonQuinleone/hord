@@ -170,25 +170,8 @@ void Workspace::load() {
     const auto found = std::find_if(p.sessions.begin(), p.sessions.end(), [&](const auto& s) { return s.get() == open; });
     p.open = found == p.sessions.end() ? 0 : static_cast<size_t>(found - p.sessions.begin());
   }
-  if (opens == "home" || opens == "chosen") {
-    std::vector<Project> chosen;
-    for (const auto& value : opens == "chosen" ? settings_->startProjects() : QJsonArray()) {
-      const auto wanted = value.toObject();
-      const auto name = wanted["name"].toString();
-      Project project{.name = name, .colour = qBound(0, wanted["colour"].toInt(), kColours - 1), .folder = fullPath(wanted["folder"].toString()), .sessions = {}};
-      const auto known = std::find_if(projects_.begin(), projects_.end(), [&](const Project& p) { return p.name == name; });
-      if (known != projects_.end()) {
-        project.sessions = std::move(known->sessions);
-        project.open = known->open;
-        project.splits = std::move(known->splits);
-        projects_.erase(known);
-      }
-      chosen.push_back(std::move(project));
-    }
-    for (auto& p : projects_) {
-      if (!p.sessions.empty()) chosen.push_back(std::move(p));
-    }
-    projects_ = std::move(chosen);
+  if (opens == "home") {
+    std::erase_if(projects_, [](const Project& p) { return p.sessions.empty(); });
     project_ = 0;
   }
   if (projects_.empty()) {
@@ -314,12 +297,6 @@ void Workspace::setWindow(const QJsonObject& window) {
   if (window_ == window) return;
   window_ = window;
   save_.start();
-}
-
-void Workspace::startWithTheseProjects() {
-  QJsonArray projects;
-  for (const auto& p : projects_) projects.append(QJsonObject{{"name", p.name}, {"colour", p.colour}, {"folder", p.folder}});
-  settings_->setStartProjects(projects);
 }
 
 // Saved output lasts only as long as the terminals it belongs to, and the

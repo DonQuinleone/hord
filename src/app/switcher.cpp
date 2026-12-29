@@ -82,7 +82,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     return;
   }
   if (choice_ == "theme" || choice_ == "dark-theme" || choice_ == "light-theme") {
-    if (choice_ == "theme") add({{}, tr("Follow the system"), {}, tick(settings_->theme() == "system"), -1, [this] { settings_->setTheme("system"); }});
+    if (choice_ == "theme") add({{}, tr("Follow system"), {}, tick(settings_->theme() == "system"), -1, [this] { settings_->setTheme("system"); }});
     for (const bool dark : {true, false}) {
       if (choice_ == (dark ? "light-theme" : "dark-theme")) continue;
       for (const auto& theme : Theme::all()) {
@@ -154,7 +154,7 @@ void Switcher::gather(const std::function<void(Item)>& add) {
     }
   }
   for (const auto& host : workspace_->hosts().all()) {
-    add({tr("Hosts"), host.name, "host", host.source, -1, [=, this] { workspace_->openHost(host); }});
+    add({tr("Remotes"), host.name, "host", host.source, -1, [=, this] { workspace_->openHost(host); }});
   }
   const auto section = tr("New terminal in %1").arg(workspace_->projectName());
   add({section, tr("Terminal"), "shell", settings_->keymap().shortcut("new-shell"), -1, [this] { workspace_->newShell(); }});

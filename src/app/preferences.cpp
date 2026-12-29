@@ -34,6 +34,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
         .id = id,
         .title = title,
         .kind = Picker,
+        .tab = "theme",
         .get = [=] { return dark ? settings->darkTheme() : settings->lightTheme(); },
         .set = [=](const QVariant& value) { settings->setThemeFor(dark, value.toString()); },
         .options =
@@ -44,7 +45,6 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
               }
               return result;
             },
-        .preview = [=](const QString& name) { settings->previewTheme(name); },
     };
   };
   const auto options = [](QList<Option> list) { return [=] { return list; }; };
@@ -52,47 +52,25 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
   pages_ = {
       {"general",
        tr("General"),
-       "gearshape",
        {
            {.id = "opens",
-            .title = tr("When Hord opens"),
+            .title = tr("When Hord launches"),
             .kind = Choice,
             .get = [=] { return settings->opens(); },
             .set = [=](const QVariant& value) { settings->setOpens(value.toString()); },
-            .options = options({{"home", tr("Home only")},
-                                {"projects", tr("Projects from last time")},
-                                {"terminals", tr("Projects and terminals from last time")},
-                                {"chosen", tr("Projects I choose")}})},
-           {.id = "start-projects",
-            .title = tr("Projects I choose"),
-            .kind = List,
-            .rows =
-                [=] {
-                  QList<Row> result;
-                  for (const auto& project : settings->startProjects()) result.append({project.toObject()["name"].toString(), project.toObject()["folder"].toString()});
-                  return result;
-                },
-            .fields = {{tr("Name")}, {tr("Folder for new terminals")}},
-            .add = [=](const QStringList& values) { return settings->addStartProject(values.value(0), values.value(1)); },
-            .remove = [=](int row) { settings->removeStartProject(row); },
-            .applies = [=] { return settings->opens() == "chosen"; }},
-           {.id = "use-open-projects",
-            .title = tr("Use Open Projects"),
-            .kind = Button,
-            .set = [=](const QVariant&) { workspace->startWithTheseProjects(); },
-            .applies = [=] { return settings->opens() == "chosen"; }},
+            .options = options({{"home", tr("New session")}, {"projects", tr("Restore projects")}, {"terminals", tr("Restore projects and terminals")}})},
            {.id = "window",
-            .title = tr("Window"),
+            .title = tr("Default window position"),
             .kind = Choice,
             .get = [=] { return settings->window(); },
             .set = [=](const QVariant& value) { settings->setWindow(value.toString()); },
-            .options = options({{"last", tr("As I left it")}, {"maximised", tr("Maximised")}, {"full-screen", tr("Full screen")}})},
+            .options = options({{"last", tr("From previous session")}, {"maximised", tr("Maximised")}, {"full-screen", tr("Full screen")}})},
            {.id = "keep-running",
             .title = tr("When Hord closes"),
             .kind = Choice,
             .get = [=] { return settings->keepRunning() ? "keep" : "end"; },
             .set = [=](const QVariant& value) { settings->setKeepRunning(value == "keep"); },
-            .options = options({{"end", tr("End terminals")}, {"keep", tr("Keep terminals running")}})},
+            .options = options({{"end", tr("Close terminals")}, {"keep", tr("Keep terminals running in background")}})},
            {.id = "hold-to-quit",
             .kind = Switch,
             .get = [=] { return settings->holdToQuit(); },
@@ -108,16 +86,15 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        }},
       {"appearance",
        tr("Appearance"),
-       "paintpalette",
        {
            {.id = "theme",
             .title = tr("Appearance"),
-            .kind = Choice,
+            .kind = Looks,
             .get = [=] { return settings->theme(); },
             .set = [=](const QVariant& value) { settings->setTheme(value.toString()); },
-            .options = options({{"system", tr("Follow the system")}, {"dark", tr("Dark")}, {"light", tr("Light")}})},
-           theme("dark-theme", tr("Dark theme"), true),
+            .options = options({{"light", tr("Light")}, {"dark", tr("Dark")}, {"system", tr("Follow system")}})},
            theme("light-theme", tr("Light theme"), false),
+           theme("dark-theme", tr("Dark theme"), true),
            {.id = "font",
             .title = tr("Font"),
             .kind = Picker,
@@ -132,6 +109,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
            {.id = "font-size",
             .title = tr("Text size"),
             .kind = Number,
+            .beside = true,
             .get = [=] { return settings->fontSize(); },
             .set = [=](const QVariant& value) { settings->setFontSize(value.toDouble()); },
             .least = Settings::kSmallestText,
@@ -157,30 +135,17 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Switch,
             .get = [=] { return settings->animations(); },
             .set = [=](const QVariant& value) { settings->setAnimations(value.toBool()); }},
-           {.id = "project-list",
-            .title = tr("Project list"),
-            .kind = Choice,
-            .get = [=] { return !settings->showProjects() ? "hidden" : settings->compactProjects() ? "compact" : "full"; },
-            .set =
-                [=](const QVariant& value) {
-                  settings->setShowProjects(value != "hidden");
-                  if (value != "hidden") settings->setCompactProjects(value == "compact");
-                },
-            .options = options({{"full", tr("Full")}, {"compact", tr("Compact")}, {"hidden", tr("Hidden")}})},
-       }},
-      {"terminal",
-       tr("Terminal"),
-       "terminal",
-       {
            {.id = "cursor",
             .title = tr("Cursor"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursor(); },
             .set = [=](const QVariant& value) { settings->setCursor(value.toString()); },
             .options = options({{"block", tr("Block")}, {"bar", tr("Bar")}, {"underline", tr("Underline")}, {"outline", tr("Outline")}})},
            {.id = "cursor-colour",
             .title = tr("Cursor colour"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursorColour(); },
             .set = [=](const QVariant& value) { settings->setCursorColour(value.toString()); },
             .options =
@@ -195,12 +160,14 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
            {.id = "cursor-blink",
             .title = tr("Animate the cursor"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursorBlink(); },
             .set = [=](const QVariant& value) { settings->setCursorBlink(value.toString()); },
             .options = options({{"program", tr("When a program asks")}, {"on", tr("Always")}, {"off", tr("Never")}})},
            {.id = "cursor-animation",
             .title = tr("Cursor animation"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursorAnimation(); },
             .set = [=](const QVariant& value) { settings->setCursorAnimation(value.toString()); },
             .options = options({{"blink", tr("Blink")}, {"fade", tr("Fade")}, {"pulse", tr("Pulse")}, {"glow", tr("Glow")}}),
@@ -208,66 +175,48 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
            {.id = "cursor-trail",
             .title = tr("Cursor trail"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursorTrail(); },
             .set = [=](const QVariant& value) { settings->setCursorTrail(value.toString()); },
             .options = options({{"off", tr("None")}, {"smear", tr("Smear")}, {"comet", tr("Comet")}, {"sparks", tr("Sparks")}, {"echo", tr("Echo")}, {"ripple", tr("Ripple")}})},
            {.id = "cursor-trail-length",
             .title = tr("Trail length"),
             .kind = Choice,
+            .tab = "cursor",
             .get = [=] { return settings->cursorTrailLength(); },
             .set = [=](const QVariant& value) { settings->setCursorTrailLength(value.toString()); },
             .options = options({{"short", tr("Short")}, {"long", tr("Long")}}),
             .applies = [=] { return settings->cursorTrail() != "off"; }},
-           {.id = "cursor-preview", .title = tr("How the cursor looks"), .kind = Preview},
-           {.id = "mark-commands",
-            .title = tr("Mark commands in bash, zsh and fish"),
-            .kind = Switch,
-            .get = [=] { return settings->markCommands(); },
-            .set = [=](const QVariant& value) { settings->setMarkCommands(value.toBool()); }},
-           {.id = "newest-first",
-            .title = tr("Show the newest command at the top"),
-            .kind = Switch,
-            .get = [=] { return settings->newestFirst(); },
-            .set = [=](const QVariant& value) { settings->setNewestFirst(value.toBool()); }},
-           {.id = "redact",
-            .title = tr("Hide secrets in what is copied"),
-            .kind = Switch,
-            .get = [=] { return settings->redact(); },
-            .set = [=](const QVariant& value) { settings->setRedact(value.toBool()); }},
-           {.id = "redact-patterns",
-            .title = tr("Also hide words like"),
-            .kind = List,
-            .rows =
-                [=] {
-                  QList<Row> result;
-                  for (const auto& glob : settings->redactPatterns()) result.append({glob, {}});
-                  return result;
-                },
-            .fields = {{tr("Pattern, such as *@example.com")}},
-            .add = [=](const QStringList& values) { return settings->addRedactPattern(values.value(0)); },
-            .remove = [=](int row) { settings->removeRedactPattern(row); },
-            .applies = [=] { return settings->redact(); }},
-#ifdef Q_OS_MACOS
-           {.id = "option-as-alt",
-            .title = tr("Option key as Alt"),
+           {.id = "project-list",
+            .title = tr("Project list"),
             .kind = Choice,
-            .get = [=] { return settings->optionAsAlt(); },
-            .set = [=](const QVariant& value) { settings->setOptionAsAlt(value.toString()); },
-            .options = options({{"none", tr("Neither")}, {"left", tr("Left")}, {"right", tr("Right")}, {"both", tr("Both")}})},
-#endif
-       }},
-      {"status-bar",
-       tr("Status Bar"),
-       "rectangle.bottomthird.inset.filled",
-       {
+            .tab = "project-list",
+            .get = [=] { return !settings->showProjects() ? "hidden" : settings->compactProjects() ? "compact" : "full"; },
+            .set =
+                [=](const QVariant& value) {
+                  settings->setShowProjects(value != "hidden");
+                  if (value != "hidden") settings->setCompactProjects(value == "compact");
+                },
+            .options = options({{"full", tr("Full")}, {"compact", tr("Compact")}, {"hidden", tr("Hidden")}})},
+           {.id = "project-width",
+            .title = tr("Width"),
+            .kind = Number,
+            .tab = "project-list",
+            .get = [=] { return settings->projectWidth(); },
+            .set = [=](const QVariant& value) { settings->setProjectWidth(value.toDouble()); },
+            .least = Settings::kNarrowestList,
+            .most = Settings::kWidestList,
+            .applies = [=] { return settings->showProjects() && !settings->compactProjects(); }},
            {.id = "show-status-bar",
             .title = tr("Show the status bar"),
             .kind = Switch,
+            .tab = "status-bar",
             .get = [=] { return settings->showStatusBar(); },
             .set = [=](const QVariant& value) { settings->setShowStatusBar(value.toBool()); }},
            {.id = "status-parts",
             .title = tr("From left to right"),
             .kind = List,
+            .tab = "status-bar",
             .rows =
                 [=] {
                   QList<Row> result;
@@ -288,10 +237,33 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .remove = [=](int row) { settings->removeStatusPart(row); },
             .move = [=](int from, int to) { settings->moveStatusPart(from, to); },
             .applies = [=] { return settings->showStatusBar(); }},
+       },
+       {{"theme", tr("Theme")}, {"cursor", tr("Cursor")}, {"project-list", tr("Project list")}, {"status-bar", tr("Status bar")}},
+       true},
+      {"behaviour",
+       tr("Behaviour"),
+       {
+           {.id = "mark-commands",
+            .title = tr("Mark commands in bash, zsh and fish"),
+            .kind = Switch,
+            .get = [=] { return settings->markCommands(); },
+            .set = [=](const QVariant& value) { settings->setMarkCommands(value.toBool()); }},
+           {.id = "newest-first",
+            .title = tr("Show the newest command at the top"),
+            .kind = Switch,
+            .get = [=] { return settings->newestFirst(); },
+            .set = [=](const QVariant& value) { settings->setNewestFirst(value.toBool()); }},
+#ifdef Q_OS_MACOS
+           {.id = "option-as-alt",
+            .title = tr("Option key as Alt"),
+            .kind = Choice,
+            .get = [=] { return settings->optionAsAlt(); },
+            .set = [=](const QVariant& value) { settings->setOptionAsAlt(value.toString()); },
+            .options = options({{"none", tr("Neither")}, {"left", tr("Left")}, {"right", tr("Right")}, {"both", tr("Both")}})},
+#endif
        }},
       {"keyboard",
        tr("Keyboard"),
-       "keyboard",
        {
            {.id = "keymap",
             .title = tr("Shortcut set"),
@@ -301,12 +273,33 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .options = options({{"standard", tr("Standard")}, {"vim", "Vim"}, {"emacs", "Emacs"}, {"tmux", "tmux"}})},
            {.id = "shortcuts", .title = tr("Shortcuts"), .kind = Shortcuts},
        }},
+      {"redaction",
+       tr("Redaction"),
+       {
+           {.id = "redact",
+            .title = tr("Hide secrets in what is copied"),
+            .kind = Switch,
+            .get = [=] { return settings->redact(); },
+            .set = [=](const QVariant& value) { settings->setRedact(value.toBool()); }},
+           {.id = "redact-patterns",
+            .title = tr("Also hide words like"),
+            .kind = List,
+            .rows =
+                [=] {
+                  QList<Row> result;
+                  for (const auto& glob : settings->redactPatterns()) result.append({glob, {}});
+                  return result;
+                },
+            .fields = {{tr("Pattern, such as *@example.com")}},
+            .add = [=](const QStringList& values) { return settings->addRedactPattern(values.value(0)); },
+            .remove = [=](int row) { settings->removeRedactPattern(row); },
+            .applies = [=] { return settings->redact(); }},
+       }},
       {"hosts",
-       tr("Hosts"),
-       "server.rack",
+       tr("Remotes"),
        {
            {.id = "hosts",
-            .title = tr("Read hosts from"),
+            .title = tr("Read remotes from"),
             .kind = List,
             .rows =
                 [=] {
@@ -322,8 +315,8 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
                   for (const auto& id : {"ssh-config", "known-hosts", "tailscale", "netbird", "coder"}) {
                     if (const HostSource source{id, {}, {}, {}}; !sources.contains(source)) result.append({id, source.label()});
                   }
-                  result.append({"ansible", tr("Ansible inventory"), {{tr("Folder or inventory file"), true}}});
-                  result.append({"terraform", tr("Terraform or OpenTofu"), {{tr("Folder or state file"), true}}});
+                  result.append({"ansible", tr("Ansible inventory"), {{tr("Folder or inventory file")}}});
+                  result.append({"terraform", tr("Terraform or OpenTofu"), {{tr("Folder or state file")}}});
                   result.append({"command", tr("Command"), {{tr("Name")}, {tr("Command that lists hosts")}}});
                   return result;
                 },
@@ -334,7 +327,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
                   return settings->addHostSource({from, command ? QString() : values.value(1), command ? values.value(1) : QString(), values.value(2)});
                 },
             .remove = [=](int row) { settings->removeHostSource(row); }},
-           {.id = "refresh-hosts", .title = tr("Refresh Hosts"), .kind = Button, .set = [=](const QVariant&) { workspace->refreshHosts(); }},
+           {.id = "refresh-hosts", .title = tr("Refresh Remotes"), .kind = Button, .set = [=](const QVariant&) { workspace->refreshHosts(); }},
            {.id = "marked-hosts",
             .title = tr("Mark commands on"),
             .kind = List,
@@ -362,7 +355,6 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        }},
       {"tools",
        tr("AI Tools"),
-       "sparkles",
        {
            {.id = "tool",
             .title = tr("Preferred tool"),
@@ -403,7 +395,6 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
        }},
       {"macros",
        tr("Macros"),
-       "play.rectangle",
        {
            {.id = "macros",
             .title = tr("Macros"),
@@ -451,9 +442,11 @@ QVariantList Preferences::described() const {
     for (const auto& item : page.items) {
       QStringList fields;
       for (const auto& field : item.fields) fields.append(field.title);
-      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}, {"moves", bool(item.move)}});
+      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"tab", item.tab}, {"beside", item.beside}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}, {"moves", bool(item.move)}});
     }
-    result.append(QVariantMap{{"id", page.id}, {"title", page.title}, {"items", items}});
+    QVariantList tabs;
+    for (const auto& tab : page.tabs) tabs.append(QVariantMap{{"id", tab.value}, {"title", tab.label}});
+    result.append(QVariantMap{{"id", page.id}, {"title", page.title}, {"items", items}, {"tabs", tabs}, {"preview", page.preview}});
   }
   return result;
 }
@@ -521,9 +514,3 @@ bool Preferences::applies(const QString& id) const {
   const auto* item = find(id);
   return item && (!item->applies || item->applies());
 }
-
-#ifndef Q_OS_MACOS
-Preferences::~Preferences() = default;
-bool Preferences::show(const QString&) { return false; }
-bool Preferences::takes(const QString&) { return false; }
-#endif

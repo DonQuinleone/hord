@@ -5,8 +5,7 @@ import Hord
 CursorPreview {
     id: preview
     clip: true
-    Accessible.role: Accessible.Animation
-    Accessible.name: qsTr("How the cursor looks")
+    Accessible.ignored: true
     Repeater {
         model: preview.lines
         delegate: Text {
