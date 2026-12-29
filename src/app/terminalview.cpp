@@ -572,8 +572,16 @@ QVariantList TerminalView::links() const {
 
 void TerminalView::copyText(const QString& text) {
   if (text.isEmpty()) return emit message(tr("Nothing to copy"));
-  QGuiApplication::clipboard()->setText(text);
-  emit message(tr("%1 copied").arg(lineCount(int(text.count('\n')) + 1)));
+  const auto copied = tr("%1 copied").arg(lineCount(int(text.count('\n')) + 1));
+  if (!settings_ || !settings_->redact()) {
+    QGuiApplication::clipboard()->setText(text);
+    return emit message(copied);
+  }
+  if (Redactor::asks(text) && settings_->redactModel() != "none") emit message(tr("Looking for secrets"));
+  redactor_.redact(text, settings_->redactPatterns(), settings_->redactModel(), [this, copied](const Redacted& redacted) {
+    QGuiApplication::clipboard()->setText(redacted.text);
+    emit message(redacted.hidden ? copied + ", " + tr("%n hidden", nullptr, redacted.hidden) : copied);
+  });
 }
 
 bool TerminalView::textSelected() const {

@@ -433,6 +433,23 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.key(Qt::Key_Up, kMod);
   }
 
+  void hidesSecretsInCopies() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.settings.setRedact(true);
+    app.settings.setRedactModel("none");
+    QVERIFY(app.settings.addRedactPattern("*@example.com").isEmpty());
+    QVERIFY(!app.settings.addRedactPattern("two words").isEmpty());
+    app.run("echo DB_PASSWORD=hunter22 jo@example.com");
+    app.key(Qt::Key_C, kMod);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "DB_PASSWORD=******** **************");
+    QCOMPARE(app.message(), "1 line copied, 2 hidden");
+
+    app.settings.setRedact(false);
+    app.key(Qt::Key_C, kMod);
+    QCOMPARE(QGuiApplication::clipboard()->text(), "DB_PASSWORD=hunter22 jo@example.com");
+  }
+
   void trailsFollowJumpsOnly() {
     const QSizeF cell(10, 20);
     for (const QString style : {"smear", "comet", "sparks", "echo", "ripple"}) {
