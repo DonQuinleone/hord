@@ -69,6 +69,7 @@ qt_add_qml_module(hord-app
     src/app/qml/Divider.qml
     src/app/qml/EmptyProject.qml
     src/app/qml/Field.qml
+    src/app/qml/FindBar.qml
     src/app/qml/GuideWindow.qml
     src/app/qml/HoldMessage.qml
     src/app/qml/Icon.qml

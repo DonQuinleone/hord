@@ -49,6 +49,11 @@ struct Link {
   bool named;
 };
 
+// Where some text was found, both ends included.
+struct Found {
+  GhosttyPointCoordinate from, to;
+};
+
 // From one row up to another.
 struct Rows {
   uint32_t from, to;
@@ -99,6 +104,11 @@ class Terminal {
   std::vector<Rows> newestFirst(uint32_t enough = UINT32_MAX) const;
 
   std::string selectedText() const;
+
+  // Everywhere the text is on the screen and in the history, oldest first.
+  // Without case, only ASCII letters match the other case.
+  std::vector<Found> find(std::string_view text, bool matchCase);
+  void endFind();
 
   // Links that programs marked (OSC 8), and addresses in the text. Only those
   // that open in a browser or a mail program, so that nothing a program prints
@@ -191,6 +201,8 @@ class Terminal {
   }
 
   GhosttyTerminal terminal_ = nullptr;
+  // Kept between finds, so that only what changed is looked through again.
+  GhosttySearch search_ = nullptr;
   std::vector<Entry> entries_;
   Tracked typing_;
   // What the shell has reported about the prompt on screen.

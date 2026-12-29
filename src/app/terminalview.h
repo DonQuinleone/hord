@@ -32,6 +32,9 @@ class TerminalView : public QQuickItem {
   // Where the link under the pointer goes, if its text says something else.
   Q_PROPERTY(QString linkAddress READ linkAddress NOTIFY linkChanged)
   Q_PROPERTY(bool linkIsLow READ linkIsLow NOTIFY linkChanged)
+  Q_PROPERTY(int matchCount READ matchCount NOTIFY found)
+  // Counts from 1 down the window, and is 0 when nothing is found.
+  Q_PROPERTY(int match READ match NOTIFY found)
 
  public:
   explicit TerminalView(QQuickItem* parent = nullptr);
@@ -49,6 +52,8 @@ class TerminalView : public QQuickItem {
   bool scrolledBack() const;
   QString linkAddress() const { return link_ && link_->named ? QString::fromStdString(link_->address) : QString(); }
   bool linkIsLow() const { return pointer_ && pointer_->y() > height() / 2; }
+  int matchCount() const { return int(matches_.size()); }
+  int match() const { return match_ + 1; }
 
   // Returns false for an action that is not about the terminal's contents.
   Q_INVOKABLE bool run(const QString& action);
@@ -59,6 +64,12 @@ class TerminalView : public QQuickItem {
   Q_INVOKABLE QVariantList links() const;
   // What would run at once if pasted, kept until it is pasted anyway.
   Q_INVOKABLE QString unsafePaste() const { return unsafe_; }
+  Q_INVOKABLE void find(const QString& text, bool matchCase);
+  // Down the window, or up it.
+  Q_INVOKABLE void findStep(int by);
+  // Away from the prompt, or back towards it.
+  Q_INVOKABLE void findOlder(bool older) { findStep(newestFirst() == older ? 1 : -1); }
+  Q_INVOKABLE void endFind();
 
  signals:
   void sessionChanged();
@@ -67,6 +78,7 @@ class TerminalView : public QQuickItem {
   void selectionChanged();
   void scrolled();
   void linkChanged();
+  void found();
   void action(const QString& id);
   void message(const QString& text);
 
@@ -149,6 +161,8 @@ class TerminalView : public QQuickItem {
   void scrollTo(qint64 line);
   void scrollBy(qint64 lines) { scrollTo(layout(true).top + lines); }
   void scrollToPrompt();
+  void findAgain();
+  void showMatch();
   void step(int by, bool extend);
   void choose(int first, int last);
   void leaveSelection();
@@ -221,4 +235,12 @@ class TerminalView : public QQuickItem {
   GhosttyPointCoordinate dragStart_{};
   qreal wheel_ = 0;
   QString unsafe_;
+
+  QString finding_;
+  bool matchCase_ = false;
+  // In the order they are in the window.
+  std::vector<hord::Found> matches_;
+  int match_ = -1;
+  // Finds again once output has come in.
+  QTimer refind_;
 };

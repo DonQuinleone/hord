@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <unordered_set>
+#include <utility>
 #include <stdexcept>
 
 namespace hord {
@@ -182,6 +183,7 @@ Terminal::Terminal(std::span<const uint8_t> snapshot, std::span<const SavedMark>
 }
 
 Terminal::~Terminal() {
+  endFind();
   entries_.clear();
   typing_.reset();
   next_ = {};
@@ -469,6 +471,35 @@ std::string Terminal::selectedText() const {
   GhosttySelection selection{};
   if (ghostty_terminal_get(terminal_, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) != GHOSTTY_SUCCESS) return {};
   return text(selection);
+}
+
+std::vector<Found> Terminal::find(std::string_view text, bool matchCase) {
+  if (text.empty()) {
+    endFind();
+    return {};
+  }
+  if (!search_ && ghostty_search_new(nullptr, &search_, terminal_) != GHOSTTY_SUCCESS) return {};
+  const GhosttyString needle{reinterpret_cast<const uint8_t*>(text.data()), text.size()};
+  ghostty_search_set(search_, GHOSTTY_SEARCH_OPT_NEEDLE, &needle);
+  ghostty_search_run(search_);
+  GhosttySelectionBuffer buffer{};
+  ghostty_search_get(search_, GHOSTTY_SEARCH_DATA_MATCHES, &buffer);
+  std::vector<GhosttySelection> matches(buffer.len);
+  buffer = {matches.data(), matches.size(), 0};
+  if (ghostty_search_get(search_, GHOSTTY_SEARCH_DATA_MATCHES, &buffer) != GHOSTTY_SUCCESS) return {};
+  std::vector<Found> result;
+  for (auto match = matches.rbegin(); match != matches.rbegin() + ptrdiff_t(buffer.len); ++match) {
+    Found found{};
+    if (ghostty_terminal_point_from_grid_ref(terminal_, &match->start, GHOSTTY_POINT_TAG_SCREEN, &found.from) != GHOSTTY_SUCCESS) continue;
+    if (ghostty_terminal_point_from_grid_ref(terminal_, &match->end, GHOSTTY_POINT_TAG_SCREEN, &found.to) != GHOSTTY_SUCCESS) continue;
+    if (matchCase && this->text(*match) != text) continue;
+    result.push_back(found);
+  }
+  return result;
+}
+
+void Terminal::endFind() {
+  ghostty_search_free(std::exchange(search_, nullptr));
 }
 
 std::string Terminal::text(const GhosttySelection& selection) const {

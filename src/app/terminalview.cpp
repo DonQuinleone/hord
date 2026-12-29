@@ -190,6 +190,9 @@ TerminalView::TerminalView(QQuickItem* parent) : QQuickItem(parent) {
   animation_.setSingleShot(true);
   connect(&animation_, &QTimer::timeout, this, &QQuickItem::update);
   connect(&blink_, &QTimer::timeout, this, &QQuickItem::update);
+  refind_.setSingleShot(true);
+  refind_.setInterval(100);
+  connect(&refind_, &QTimer::timeout, this, &TerminalView::findAgain);
 }
 
 TerminalView::~TerminalView() {
@@ -212,6 +215,7 @@ bool TerminalView::mode(GhosttyMode mode) const {
 void TerminalView::setSession(Session* session) {
   if (session == session_) return;
   if (session_) disconnect(session_, nullptr, this, nullptr);
+  endFind();
   leaveSelection();
   session_ = session;
   hold_.stop();
@@ -289,6 +293,7 @@ void TerminalView::showCursor() {
 
 void TerminalView::refresh() {
   showCursor();
+  if (!finding_.isEmpty() && !refind_.isActive()) refind_.start();
   if (first_ >= 0) {
     redraw_ = true;
     emit selectionChanged();
@@ -502,6 +507,62 @@ void TerminalView::scrollToPrompt() {
   moveViewport(GHOSTTY_TERMINAL_SCROLL_VIEWPORT_BOTTOM);
   redraw();
   emit scrolled();
+}
+
+void TerminalView::find(const QString& text, bool matchCase) {
+  const bool same = text == finding_ && matchCase == matchCase_;
+  finding_ = text;
+  matchCase_ = matchCase;
+  if (same) return;
+  match_ = -1;
+  findAgain();
+  if (match_ >= 0) showMatch();
+}
+
+void TerminalView::findAgain() {
+  if (!handle()) return;
+  const auto before = std::exchange(matches_, session_->terminal()->find(finding_.toStdString(), matchCase_));
+  const auto shown = layout(true);
+  const auto key = [&](const hord::Found& found) { return std::pair(shown.lineOf(found.from.y), found.from.x); };
+  std::stable_sort(matches_.begin(), matches_.end(), [&](const auto& a, const auto& b) { return key(a) < key(b); });
+  const auto same = [](const hord::Found& a, const hord::Found& b) {
+    return a.from.x == b.from.x && a.from.y == b.from.y && a.to.x == b.to.x && a.to.y == b.to.y;
+  };
+  if (match_ >= 0) {
+    const auto kept = std::find_if(matches_.begin(), matches_.end(), [&](const auto& found) { return same(found, before[size_t(match_)]); });
+    match_ = kept != matches_.end() ? int(kept - matches_.begin()) : std::min(match_, int(matches_.size()) - 1);
+  } else if (!matches_.empty()) {
+    // The one nearest the prompt.
+    match_ = newestFirst() ? 0 : int(matches_.size()) - 1;
+  }
+  if (!std::equal(before.begin(), before.end(), matches_.begin(), matches_.end(), same)) redraw();
+  emit found();
+}
+
+void TerminalView::findStep(int by) {
+  if (matches_.empty()) return;
+  const int count = int(matches_.size());
+  match_ = match_ < 0 ? (by > 0 ? 0 : count - 1) : ((match_ + by) % count + count) % count;
+  showMatch();
+}
+
+void TerminalView::showMatch() {
+  const auto shown = layout(true);
+  const qint64 line = shown.lineOf(matches_[size_t(match_)].from.y);
+  if (line < shown.top || line >= shown.top + shown.lines) scrollTo(line - shown.lines / 2);
+  redraw();
+  emit found();
+}
+
+void TerminalView::endFind() {
+  refind_.stop();
+  finding_.clear();
+  match_ = -1;
+  if (handle()) session_->terminal()->endFind();
+  if (matches_.empty()) return;
+  matches_.clear();
+  redraw();
+  emit found();
 }
 
 void TerminalView::choose(int first, int last) {
@@ -1128,6 +1189,7 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
   ghostty_render_state_get(copy.state.get(), GHOSTTY_RENDER_STATE_DATA_COLS, &columns);
   const Colour ground = colour(theme.background), ink = colour(theme.foreground);
   const Colour marked = blend(ground, ink, 0.35);
+  const Colour hits = blend(ground, colour(accent_), 0.3), hit = colour(accent_);
   const Colour band = colour(QColor(settings_->colours()["block"].toString()));
   const int cursorRow = cursorShown(cursor) ? cursor.viewport_y : -1;
   const bool solid = cursorSolid(cursor);
@@ -1167,6 +1229,16 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
     for (const auto& command : chosen) {
       if (number == command.typed.y) boldFrom = command.typed.x;
       else if (number > command.typed.y && number <= command.lastRow) boldFrom = 0;
+    }
+
+    // The first and last column of each match on this row.
+    std::vector<std::pair<int, int>> spans;
+    int current = -1;
+    for (size_t i = 0; i < matches_.size(); ++i) {
+      const auto& found = matches_[i];
+      if (number < found.from.y || number > found.to.y) continue;
+      if (int(i) == match_) current = int(spans.size());
+      spans.emplace_back(number == found.from.y ? found.from.x : 0, number == found.to.y ? found.to.x : columns - 1);
     }
 
     GhosttyRenderStateRowSelection selection{};
@@ -1210,6 +1282,11 @@ void TerminalView::drawRows(Scene* scene, const Copy& copy, bool all, const Ghos
         fore = swap;
       }
       if (style.flags & GHOSTTY_STYLE_FLAG_FAINT) fore = blend(fore, back[3] ? back : ground, 0.4);
+      for (size_t i = 0; i < spans.size(); ++i) {
+        if (x < spans[i].first || x > spans[i].second) continue;
+        back = int(i) == current ? hit : hits;
+        if (int(i) == current) fore = ground;
+      }
       if (hasSelection && x >= selection.start_x && x <= selection.end_x) back = marked;
       if (solid && line == cursorRow && x == cursor.viewport_x) fore = blend(fore, ground, light_.level);
       if (back != backColour) {

@@ -60,6 +60,12 @@ Cmd+K searches open terminals, hosts, new terminals and every action with its sh
 
 ![The search box, showing open terminals, hosts from Ansible and SSH config, and new terminals](images/search-dark.png)
 
+### Find text in a terminal
+
+Cmd+F, or Ctrl+Shift+F on Linux, opens a find bar over the terminal. Hord highlights every match on the screen and in the history as you type, and the current one more strongly. Enter goes to the next one away from the prompt and Shift+Enter back towards it, scrolling the terminal to each; the arrows go up and down the window. The bar counts the matches, and Aa matches the case of what you typed. Escape closes it and takes you back to the terminal.
+
+![The find bar over a terminal, with every match of nginx highlighted](images/find-dark.png)
+
 ## Links
 
 Web and mail addresses are underlined and bold, and so are links that programs mark, whatever their text says. Hold Cmd, or Ctrl+Shift on Linux, and click one to open it.

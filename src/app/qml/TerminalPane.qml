@@ -35,6 +35,12 @@ TerminalView {
     Accessible.role: Accessible.Terminal
     Accessible.name: session?.name ?? ""
 
+    function openFind() { find.open(); }
+    Connections {
+        target: pane
+        function onSessionChanged() { find.visible = false; }
+    }
+
     Rectangle {
         objectName: "frame"
         anchors.fill: parent
@@ -69,5 +75,12 @@ TerminalView {
             color: pane.settings.colours.text
             font.pixelSize: pane.unit
         }
+    }
+    FindBar {
+        id: find
+        objectName: "findBar"
+        terminal: pane
+        settings: pane.settings
+        unit: pane.unit
     }
 }

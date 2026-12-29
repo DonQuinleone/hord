@@ -33,6 +33,7 @@ const QList<Action>& Keymap::actions() {
       {"hosts", "Connect to host"},
       {"commands", "List commands"},
       {"links", "Open a link"},
+      {"find", "Find text"},
       {"previous-command", "Previous command"},
       {"next-command", "Next command"},
       {"extend-previous", "Extend to previous command"},
