@@ -1555,6 +1555,32 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.workspace.current()->name(), "logs");
   }
 
+  void hidesTheMenuBarUntilAltIsTapped() {
+#ifdef Q_OS_MACOS
+    QSKIP("macOS has its own menu bar");
+#endif
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    QPointer bar = app.window->findChild<QQuickItem*>("menuBar");
+    QTRY_VERIFY(bar && bar->isVisible());
+    const auto top = [&] { return app.view->mapToScene({}).y(); };
+    const auto shown = top();
+    Preferences(&app.settings, &app.workspace).set("show-menu-bar", false);
+    QTRY_VERIFY(!bar->isVisible());
+    QTRY_VERIFY(top() < shown);
+    const auto hidden = top();
+    app.key(Qt::Key_B, Qt::AltModifier);
+    QVERIFY(!bar->isVisible());
+    QTest::keyPress(app.window, Qt::Key_Alt);
+    QTest::keyRelease(app.window, Qt::Key_Alt);
+    QTRY_VERIFY(bar->isVisible());
+    // It goes over the terminal, which keeps its size.
+    QCOMPARE(top(), hidden);
+    app.key(Qt::Key_Escape);
+    QTRY_VERIFY(!bar->isVisible());
+    QTRY_VERIFY(app.view->hasActiveFocus());
+  }
+
   void opensMenusOnTheProjectList() {
 #ifdef Q_OS_MACOS
     QSKIP("macOS draws its own menus");

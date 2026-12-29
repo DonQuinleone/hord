@@ -52,6 +52,7 @@ class Settings : public QObject {
   Q_PROPERTY(bool markCommands READ markCommands WRITE setMarkCommands NOTIFY changed)
   Q_PROPERTY(bool showProjects READ showProjects WRITE setShowProjects NOTIFY changed)
   Q_PROPERTY(bool showStatusBar READ showStatusBar WRITE setShowStatusBar NOTIFY changed)
+  Q_PROPERTY(bool showMenuBar READ showMenuBar WRITE setShowMenuBar NOTIFY changed)
   Q_PROPERTY(bool compactProjects READ compactProjects WRITE setCompactProjects NOTIFY changed)
   Q_PROPERTY(qreal projectWidth READ projectWidth WRITE setProjectWidth NOTIFY changed)
   Q_PROPERTY(int motion READ motion NOTIFY changed)
@@ -147,6 +148,8 @@ class Settings : public QObject {
   void setShowProjects(bool show) { set("showProjects", show); }
   bool showStatusBar() const { return value("showStatusBar", true).toBool(); }
   void setShowStatusBar(bool show) { set("showStatusBar", show); }
+  bool showMenuBar() const { return value("showMenuBar", true).toBool(); }
+  void setShowMenuBar(bool show) { set("showMenuBar", show); }
   bool compactProjects() const { return value("compactProjects", false).toBool(); }
   void setCompactProjects(bool compact) { set("compactProjects", compact); }
   // In multiples of the label size. A width too small for names is compact.
