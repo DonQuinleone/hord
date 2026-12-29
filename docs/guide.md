@@ -34,7 +34,7 @@ Cmd+J lists every command with the length of its output. Type to filter, and pre
 
 ### Hide secrets in what you copy
 
-"Hide secrets in what is copied" under Terminal in the settings puts asterisks over secrets in everything you copy, one for each character, so the rest keeps its shape. It is off until you turn it on. The bar at the bottom says how many things were hidden.
+"Hide secrets in what is copied" under Redaction in the settings puts asterisks over secrets in everything you copy, one for each character, so the rest keeps its shape. It is off until you turn it on. The bar at the bottom says how many things were hidden.
 
 Hord always looks for AWS keys, GitHub, GitLab, Slack, Stripe, OpenAI and Anthropic tokens, JWTs, private keys, passwords in addresses such as `https://user:password@host`, Authorization and Bearer headers, and values after names such as `password=`, `secret:`, `token=` or `api_key:`. "Also hide words like" adds patterns of your own, such as `*@example.com` or `sk-*`, where `*` stands for any characters and `?` for one. Each pattern is matched against whole words.
 
@@ -42,7 +42,7 @@ When Ollama is running on your computer, Hord also asks its smallest model, or t
 
 ### Newest command at the top
 
-"Show the newest command at the top" under Terminal in the settings turns the window round. The prompt is on the first line, the last command and its output come next, and older commands follow. Output still reads from top to bottom.
+"Show the newest command at the top" under Behaviour in the settings turns the window round. The prompt is on the first line, the last command and its output come next, and older commands follow. Output still reads from top to bottom.
 
 ![The prompt on the first line, with the newest command below it](images/newest-dark.png)
 
@@ -50,9 +50,9 @@ The shortcuts go the way they point: Cmd+Down goes to the command below, which i
 
 ### How Hord knows where output ends
 
-bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. "Mark commands" under Terminal in the settings turns this off.
+bash, zsh and fish tell Hord where each prompt, command and output begins, so a copy is exact whatever the prompt looks like. Hord starts them with a short script of its own and changes none of your files. bash needs version 4.4 or later, and the bash that comes with macOS is older. ble.sh works too. "Mark commands" under Behaviour in the settings turns this off.
 
-For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make hosts exact as well, add them to "Mark commands on" under Hosts in the settings: a single host, an Ansible group, or everything from one source. Hord then sends the script along with each new connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
+For other shells, and for hosts you reach over SSH, Hord remembers where you typed and compares prompts. That works for prompts of several lines, but it can go wrong when the output looks like a prompt. To make hosts exact as well, add them to "Mark commands on" under Remotes in the settings: a single host, an Ansible group, or everything from one source. Hord then sends the script along with each new connection. It leaves nothing on the host, and any shell other than bash, zsh and fish starts as usual.
 
 ## Find anything
 
@@ -84,7 +84,7 @@ Only web and mail addresses open. Links to files don't, so nothing a program pri
 | --- | --- | --- |
 | New terminal | Cmd+T | Ctrl+Shift+T |
 | New AI terminal | Cmd+Shift+T | Ctrl+Alt+Shift+T |
-| Connect to a host | Cmd+O | Ctrl+Shift+O |
+| Connect to a remote | Cmd+O | Ctrl+Shift+O |
 | New project | Cmd+N | Ctrl+Shift+N |
 | Rename terminal | Cmd+R | Ctrl+Shift+R |
 | Close terminal | Cmd+W | Ctrl+Shift+W |
@@ -172,16 +172,16 @@ Hord looks for the AI tools that are installed on your computer, and lists them 
 
 It knows Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot, Cursor, Amp, Grok, Junie, Kiro, Mistral Vibe, Qwen Code, Kimi, Kilo Code, Cline, Goose, OpenHands, Pi, CodeBuddy, Aider, Crush, Droid and Auggie. Add any other with the command that starts it, or add one of these again with your own options, such as `claude --resume`.
 
-![AI Tools settings on macOS](images/tools-macos.png)
+![The AI Tools settings](images/settings-tools.png)
 
 
 ![An AI tool waiting for an answer](images/tool-dark.png)
 
-## Hosts
+## Remotes
 
-Cmd+O connects to a host. Type `user@host` or `user@host:port`, or choose one from the list. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell.
+A remote is a host you reach over SSH. Cmd+O connects to one. Type `user@host` or `user@host:port`, or choose one from the list. Hord runs your own `ssh`, so keys, agents and jump hosts work as they do in a shell.
 
-The list starts out empty. Choose where to read hosts from under Hosts in the settings:
+The list starts out empty. Choose where to read them from under Remotes in the settings:
 
 | Source | What Hord reads |
 | --- | --- |
@@ -194,28 +194,29 @@ The list starts out empty. Choose where to read hosts from under Hosts in the se
 | Coder | Your workspaces, without needing `coder config-ssh` |
 | Command | What a command prints: one `user@host:port` on each line, with a name after it if you like, or a dynamic Ansible inventory |
 
-Each source says how many hosts it gave, or what went wrong. When a host is in several, the first one wins. "Refresh Hosts" reads them all again.
+Each source says how many hosts it gave, or what went wrong. When a host is in several, the first one wins. "Refresh Remotes" reads them all again.
 
 Terraform state can hold secrets. Hord reads it from the program's output, and keeps only the names and addresses. It knows the servers of the larger providers, and `ansible_host` resources from the Ansible provider for any other. Hosts whose names could be mistaken for shell syntax are left out.
 
-![Choosing where hosts come from](images/hosts-macos.png)
+![Choosing where remotes come from](images/settings-remotes.png)
 
 ## Open and close Hord
 
-"When Hord opens" under General in the settings decides what you find when you come back:
+"When Hord launches" under General in the settings decides what you find when you come back:
 
 | Choice | What opens |
 | --- | --- |
-| Home only | One project with one terminal, every time. Other projects are not kept. |
-| Projects from last time | Your projects, with no terminals open in them. This is how Hord starts out. |
-| Projects and terminals from last time | Each terminal with what it showed, and a new shell below that in the same folder. SSH hosts connect again and AI tools start again when you open them. |
-| Projects I choose | A list you write yourself, or fill from the projects that are open. |
+| New session | One project with one terminal, every time. Other projects are not kept. |
+| Restore projects | Your projects, with no terminals open in them. This is how Hord starts out. |
+| Restore projects and terminals | Each terminal with what it showed, and a new shell below that in the same folder. SSH hosts connect again and AI tools start again when you open them. |
 
 For the third choice, Hord saves what each terminal showed when you quit. That can include anything secret that was on screen. The files are in `~/.local/share/hord/history` on Linux and `~/Library/Application Support/hord/history` on macOS, only your account can read them, and closing a terminal or changing the setting deletes them.
 
-"When Hord closes" can keep terminals running instead of ending them. Those always come back as they were, whichever choice you made above, until you restart the computer.
+"When Hord closes" can keep terminals running in the background instead of closing them. Those always come back as they were, whichever choice you made above, until you restart the computer.
 
-The window opens where you left it, or always maximised or in full screen.
+"Default window position" opens the window where it was in the previous session, or always maximised or in full screen.
+
+![The General settings](images/settings-general.png)
 
 Quitting and closing a terminal ask you to hold the shortcut for a second, and a quick press only says so. Menus act at once. General has a switch for each, such as "Hold ⌘Q to quit" and "Hold ⌘W to close a terminal", so you can keep one and turn off the other.
 
@@ -233,7 +234,7 @@ A macro runs a command for you. Add one under Macros in the settings, and choose
 - **Run in this terminal** types the command itself and presses Return.
 - **Run in a new terminal** opens one for the command.
 
-![Macros in the settings on macOS](images/macros-macos.png)
+![Macros in the settings](images/settings-macros.png)
 
 To give a macro a shortcut, open Keyboard in the settings, find "Run macro", press Return and then the new keys. Macros are also in the Commands menu and in Cmd+K.
 
@@ -243,7 +244,7 @@ Several lines are typed only where the program treats them as one paste. Otherwi
 
 ## Status bar
 
-The bar at the bottom shows the project and terminal, the git branch, a few shortcuts and the time. Choose what it shows, and in which order, under Status Bar in the settings or by right-clicking it. It can also show:
+The bar at the bottom shows the project and terminal, the git branch, a few shortcuts and the time. Choose what it shows, and in which order, under Appearance in the settings, on its Status bar tab, or by right-clicking it. It can also show:
 
 - **Folder**, where the terminal is now.
 - **Host**, the computer that the terminal was opened on.
@@ -251,7 +252,7 @@ The bar at the bottom shows the project and terminal, the git branch, a few shor
 - **Command**, the first line that a command of yours prints, such as a battery level or a Kubernetes context. It runs in the terminal's folder every 30 seconds, and whenever you change terminal or folder.
 - **Space**, which pushes what follows it to the right.
 
-![The status bar settings on macOS](images/status-macos.png)
+![The status bar settings](images/settings-status-bar.png)
 
 When there isn't room for everything, shortcuts go first and then whatever doesn't fit.
 
@@ -263,7 +264,7 @@ Theme in the View menu lists Hord's own two themes and more than 1,300 others, i
 
 ![The list of themes, with one shown in the window behind it](images/themes.png)
 
-Hord remembers one dark and one light theme. "Follow the system" switches between them with the rest of the computer. For the most contrast, try Modus Vivendi or Modus Operandi.
+Hord remembers one dark and one light theme. "Follow system" switches between them with the rest of the computer. For the most contrast, try Modus Vivendi or Modus Operandi.
 
 A few themes have a background of middling brightness, where no text is easy to read. Hord makes its own lists and menus darker or lighter there, and leaves the terminal as the theme has it.
 
@@ -273,7 +274,9 @@ Transparency, under Appearance in the settings, lets what is behind the window s
 
 ## Cursor
 
-Terminal in the settings has the cursor's shape and colour, how it is animated, and a trail that shows where it jumped from. Below them, a few lines of a terminal show the cursor as you have it, typing and then jumping about.
+The Cursor tab under Appearance in the settings has the cursor's shape and colour, how it is animated, and a trail that shows where it jumped from. The preview at the bottom of the window shows the cursor as you have it, typing and then jumping about.
+
+![The cursor settings, with the preview beneath them](images/settings-cursor.png)
 
 - The shape applies until a program asks for its own, as vim does.
 - The colour is the theme's own or one of the project colours, so it follows the theme between light and dark. A program can still set its own.
@@ -313,13 +316,22 @@ Programs can show images in the terminal through kitty's graphics protocol. `kit
 
 Cmd+, opens the settings, and Escape closes them. Changes apply at once.
 
-On macOS this is a standard settings window with standard text. To reach its buttons and menus with Tab, turn on Keyboard navigation under Keyboard in System Settings.
+The window is the same on macOS and Linux, and its text is the size of your own. The arrow keys choose a page and Tab moves through it.
 
-![The Appearance settings on macOS](images/settings-macos.png)
+| Page | What is on it |
+| --- | --- |
+| General | What opens when Hord launches, where the window goes, and what happens to terminals when Hord closes |
+| Appearance | How Hord looks, in four tabs: Theme, Cursor, Project list and Status bar |
+| Behaviour | How commands are marked and ordered, and the Option key on macOS |
+| Keyboard | The shortcut set and every shortcut |
+| Redaction | Hiding secrets in what you copy |
+| Remotes | Where the hosts you connect to are read from |
+| AI Tools | The tools Hord found, and your own |
+| Macros | Commands that run for you |
 
-On Linux, Hord draws the same pages at your own text size. The arrow keys choose a page and Tab moves through it.
+Appearance shows light, dark and "Follow system" as pictures in the themes you have chosen for each. Beneath its tabs is a small Hord window with your projects, a terminal and the status bar. It follows every change as you make it: the theme, the font and text size, the cursor, the project list and the status bar.
 
-![The Appearance settings on Linux](images/settings-linux.png)
+![The Appearance settings, with the preview at the bottom](images/settings-appearance.png)
 
 Keyboard lists every action and its keys. Type to filter, press Return on one, then press its new keys. Remove takes a shortcut away, and Reset brings back the original.
 

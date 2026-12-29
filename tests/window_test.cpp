@@ -1068,43 +1068,11 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(history.entryList(QDir::Files).size(), 0);
   }
 
-  void opensTheProjectsYouChoose() {
-    const auto names = [](const App& app) {
-      QStringList result;
-      for (const auto& p : app.workspace.projects()) result.append(p.name + " " + QString::number(p.sessions.size()));
-      return result.join(", ");
-    };
-    {
-      App app;
-      app.workspace.newProject("Web");
-      app.workspace.setProjectColour(5);
-      app.workspace.newProject("Mail");
-      app.settings.setKeepRunning(true);
-      app.workspace.closeProject(0);
-      QCOMPARE(names(app), "Web 1, Mail 1");
-      app.workspace.startWithTheseProjects();
-      QCOMPARE(app.settings.addStartProject("Notes", "~/nowhere"), "No such folder");
-      QCOMPARE(app.settings.addStartProject("Notes", "~"), "");
-      app.settings.removeStartProject(1);
-      app.settings.setOpens("chosen");
-      QTRY_VERIFY(app.atPrompt());
-      app.workspace.selectProject(1);
-      app.workspace.closeTerminal();
-      QTest::qWait(50);
-    }
-    {
-      // Mail was not chosen, but its terminal was left running.
-      App app;
-      QCOMPARE(names(app), "Web 0, Notes 0, Mail 1");
-      QCOMPARE(app.workspace.projects()[0].colour, 5);
-      QCOMPARE(app.workspace.projects()[1].folder, home_.path());
-      app.settings.setKeepRunning(false);
-      app.settings.setOpens("home");
-      QTRY_VERIFY(app.workspace.projects()[2].sessions[0]->terminal());
-      QTest::qWait(50);
-    }
-    App app;
-    QCOMPARE(names(app), "Home 1");
+  void readsAChosenListAsProjects() {
+    writeFile(home_.path() + "/settings.json", R"({"opens": "chosen", "startProjects": [{"name": "Notes"}]})");
+    Settings settings;
+    settings.load();
+    QCOMPARE(settings.opens(), "projects");
   }
 
   void remembersTheWindow() {
@@ -1314,8 +1282,10 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     const auto open = [&](const char* page) { QMetaObject::invokeMethod(window, "open", QVariant(page)); };
     open("general");
     press(Qt::Key_Right);
+    // Past the tabs of the page, to the pictures.
     press(Qt::Key_Tab);
-    press(Qt::Key_Left);
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
     QCOMPARE(app.settings.theme(), "system");
     for (int i = 0; i < 5; ++i) press(Qt::Key_Tab);
     press(Qt::Key_Return);
@@ -1330,7 +1300,10 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QVERIFY(saved.open(QIODevice::ReadOnly));
     QVERIFY(!saved.readAll().contains("keys"));
 
-    open("terminal");
+    // A tab of a page opens by its own name.
+    open("cursor");
+    QCOMPARE(window->property("page").toString(), "appearance");
+    QCOMPARE(window->property("tab").toString(), "cursor");
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QCOMPARE(app.settings.cursor(), "bar");
@@ -1349,11 +1322,17 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     press(Qt::Key_Tab);
     press(Qt::Key_Right);
     QCOMPARE(app.settings.cursorTrailLength(), "long");
+    open("project-list");
+    press(Qt::Key_Tab);
+    press(Qt::Key_Right);
+    QVERIFY(app.settings.compactProjects());
+    press(Qt::Key_Left);
+    open("behaviour");
     press(Qt::Key_Tab);
     press(Qt::Key_Space);
     QVERIFY(!app.settings.markCommands());
 
-    // Hosts: the inventory set up for the test is read, and another can be added.
+    // Remotes: the inventory set up for the test is read, and another can be added.
     open("hosts");
     QTRY_COMPARE(app.workspace.hostStatus(), QStringList("2 hosts"));
     const auto tab = [&](int times) {
@@ -1843,9 +1822,14 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
       app.settings.setFontSize(size);
       auto* settings = open("settings", "settings");
       for (const auto& page : settings->property("preferences").value<Preferences*>()->all()) {
-        QMetaObject::invokeMethod(settings, "open", QVariant(page.id));
-        QTest::qWait(50);
-        settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(page.id, theme));
+        QStringList places;
+        for (const auto& tab : page.tabs) places.append(tab.value);
+        if (places.isEmpty()) places.append(page.id);
+        for (const auto& place : places) {
+          QMetaObject::invokeMethod(settings, "open", QVariant(place));
+          QTest::qWait(50);
+          settings->grabWindow().save(qEnvironmentVariable("HORD_SHOTS") + QString("/7-settings-%1-%2.png").arg(place, theme));
+        }
       }
       settings->close();
       auto* guide = open("guide", "guide");

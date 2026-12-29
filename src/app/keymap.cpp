@@ -30,7 +30,7 @@ QJsonObject readSet(const QString& name) {
 const QList<Action>& Keymap::actions() {
   static const QList<Action> list = {
       {"search", "Search"},
-      {"hosts", "Connect to host"},
+      {"hosts", "Connect to remote"},
       {"commands", "List commands"},
       {"links", "Open a link"},
       {"find", "Find text"},
@@ -89,7 +89,7 @@ const QList<Action>& Keymap::actions() {
       {"keymap", "Shortcut set"},
       {"font", "Font"},
       {"keep-running", "Keep terminals running"},
-      {"refresh-hosts", "Refresh hosts"},
+      {"refresh-hosts", "Refresh remotes"},
       {"toggle-status-bar", "Show or hide the status bar"},
       {"edit-status-bar", "Edit the status bar"},
       {"edit-macros", "Edit macros"},

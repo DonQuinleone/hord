@@ -1,23 +1,28 @@
 import QtQuick
 import Hord
 
-// Draws the pages of Preferences where the system has no settings window of its
-// own kind.
+// Draws the pages of Preferences.
 Window {
     id: window
     required property Settings settings
+    required property Workspace workspace
     required property Preferences preferences
     required property Switcher switcher
     required property real unit
 
     property string page: preferences.pages[0].id
     readonly property var shown: preferences.pages.find(entry => entry.id === page) ?? preferences.pages[0]
+    // The tab of a page that has them. Items that name none are on the first.
+    property string tab
+    readonly property var items: shown.items.filter(item => !shown.tabs.length || (item.tab || shown.tabs[0].id) === tab)
+    onShownChanged: tab = shown.tabs[0]?.id ?? ""
+    Component.onCompleted: tab = shown.tabs[0]?.id ?? ""
     // Goes up with every change, so that what is on screen is read again.
     property int revision
 
     title: shown.title
     width: Math.min(unit * 52, Screen.desktopAvailableWidth * 0.9)
-    height: Math.min(unit * 38, Screen.desktopAvailableHeight * 0.9)
+    height: Math.min(unit * 48, Screen.desktopAvailableHeight * 0.9)
     color: settings.colours.ground
     transientParent: null
 
@@ -27,14 +32,21 @@ Window {
         target: window.preferences
         function onChanged() { ++window.revision; }
     }
+    // Takes a page, or a tab of one.
     function open(at) {
-        if (at)
-            page = at;
+        const wanted = preferences.pages.find(entry => entry.id === at || entry.tabs.some(tab => tab.id === at));
+        if (wanted) {
+            page = wanted.id;
+            if (wanted.id !== at)
+                tab = at;
+        }
         show();
         raise();
         requestActivate();
         if (at === "keyboard")
             form.shortcuts?.focusFirst();
+        else if (wanted && wanted.id !== at)
+            parts.itemAt(shown.tabs.findIndex(entry => entry.id === tab)).forceActiveFocus();
         else
             tabs.itemAt(preferences.pages.findIndex(entry => entry.id === page)).forceActiveFocus();
     }
@@ -65,11 +77,53 @@ Window {
         unit: window.unit
     }
 
-    Rectangle {
+    // One of a row of tabs. The arrow keys go along the row.
+    component Tab: Rectangle {
+        id: tab
+        required property var modelData
+        required property int index
+        required property Repeater among
+        required property bool current
+        // Otherwise the one that is open is underlined.
+        property bool filled: true
+        signal chosen()
+        readonly property color ink: current && filled ? window.settings.colours.ground : window.settings.colours.text
+        function step(by) {
+            const next = among.itemAt((index + by + among.count) % among.count);
+            next.chosen();
+            next.forceActiveFocus();
+        }
+        radius: window.unit * 0.4
+        color: current && filled ? window.settings.colours.text : "transparent"
+        activeFocusOnTab: current || activeFocus
+        Keys.onRightPressed: step(1)
+        Keys.onLeftPressed: step(-1)
+        Accessible.role: Accessible.PageTab
+        Accessible.name: modelData.title
+        Accessible.selected: current
+        Rectangle {
+            visible: tab.activeFocus
+            anchors { fill: parent; margins: 3 }
+            radius: parent.radius - 3
+            color: "transparent"
+            border { width: Math.max(2, window.unit * 0.12); color: tab.ink }
+        }
+        Rectangle {
+            visible: tab.current && !tab.filled
+            anchors { bottom: parent.bottom; horizontalCenter: parent.horizontalCenter }
+            width: parent.width - window.unit * 1.2
+            height: Math.max(3, window.unit * 0.2)
+            color: tab.ink
+        }
+        TapHandler { onTapped: { tab.chosen(); tab.forceActiveFocus(); } }
+    }
+
+    // The same colour as the title bar, so that the two read as one.
+    Item {
         id: bar
         width: parent.width
-        height: row.height + window.unit
-        color: window.settings.colours.panel
+        height: row.height + window.unit * 1.1
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: window.settings.colours.line }
         Flow {
             id: row
             // Centred while everything fits on one line.
@@ -83,34 +137,13 @@ Window {
             Repeater {
                 id: tabs
                 model: window.preferences.pages
-                delegate: Rectangle {
+                delegate: Tab {
                     id: tab
-                    required property var modelData
-                    required property int index
-                    readonly property bool current: modelData.id === window.page
-                    readonly property color ink: current ? window.settings.colours.ground : window.settings.colours.text
-                    function step(by) {
-                        const next = (index + by + tabs.count) % tabs.count;
-                        window.page = window.preferences.pages[next].id;
-                        tabs.itemAt(next).forceActiveFocus();
-                    }
+                    among: tabs
+                    current: modelData.id === window.page
+                    onChosen: window.page = modelData.id
                     width: Math.max(name.width, window.unit * 2) + window.unit * 1.2
                     height: window.unit * 3.6
-                    radius: window.unit * 0.4
-                    color: current ? window.settings.colours.text : "transparent"
-                    activeFocusOnTab: current || activeFocus
-                    Keys.onRightPressed: step(1)
-                    Keys.onLeftPressed: step(-1)
-                    Accessible.role: Accessible.PageTab
-                    Accessible.name: modelData.title
-                    Accessible.selected: current
-                    Rectangle {
-                        visible: tab.activeFocus
-                        anchors { fill: parent; margins: 3 }
-                        radius: parent.radius - 3
-                        color: "transparent"
-                        border { width: Math.max(2, window.unit * 0.12); color: tab.ink }
-                    }
                     Icon {
                         anchors.horizontalCenter: parent.horizontalCenter
                         y: window.unit * 0.55
@@ -126,14 +159,64 @@ Window {
                         color: tab.ink
                         font { pixelSize: window.unit * 0.9; weight: tab.current ? Font.DemiBold : Font.Normal }
                     }
-                    TapHandler { onTapped: { window.page = tab.modelData.id; tab.forceActiveFocus(); } }
                 }
+            }
+        }
+    }
+    Flow {
+        id: within
+        visible: window.shown.tabs.length
+        anchors { top: bar.bottom; topMargin: window.unit; horizontalCenter: parent.horizontalCenter }
+        readonly property real wanted: Array.from({ length: parts.count }, (_, i) => parts.itemAt(i)?.width ?? 0).reduce((sum, width) => sum + width + spacing, -spacing)
+        width: Math.min(wanted, parent.width - window.unit * 2) + 1
+        height: visible ? implicitHeight : 0
+        spacing: window.unit * 0.3
+        Accessible.role: Accessible.PageTabList
+        Accessible.name: window.shown.title
+        Repeater {
+            id: parts
+            model: window.shown.tabs
+            delegate: Tab {
+                id: part
+                among: parts
+                filled: false
+                current: modelData.id === window.tab
+                onChosen: window.tab = modelData.id
+                width: label.width + window.unit * 1.6
+                height: window.unit * 2.2
+                Text {
+                    id: label
+                    anchors.centerIn: parent
+                    text: part.modelData.title
+                    color: part.ink
+                    font { pixelSize: window.unit; weight: part.current ? Font.DemiBold : Font.Normal }
+                }
+            }
+        }
+    }
+    // Made anew for each page that has it, so that it starts at its full size.
+    // It gives way when large text leaves the settings themselves little room.
+    Item {
+        id: sample
+        readonly property real room: Math.min(window.height * 0.28, window.height - within.y - within.height - window.unit * 14)
+        readonly property bool fits: room > window.unit * 4
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        height: preview.active ? Math.min(preview.implicitHeight, room) + window.unit * 2.4 : 0
+        Rectangle { visible: preview.active; width: parent.width; height: 2; color: window.settings.colours.line }
+        Loader {
+            id: preview
+            active: window.shown.preview && sample.fits
+            anchors { fill: parent; margins: window.unit * 1.2 }
+            sourceComponent: SettingsPreview {
+                settings: window.settings
+                workspace: window.workspace
+                unit: window.unit
             }
         }
     }
     Flickable {
         id: view
-        anchors { left: parent.left; right: parent.right; top: bar.bottom; bottom: parent.bottom; margins: window.unit * 1.2 }
+        anchors { left: parent.left; right: parent.right; top: within.bottom; bottom: sample.top; margins: window.unit * 1.2; topMargin: window.unit }
         contentHeight: form.height
         // Leaves room for the outline around whatever has the focus.
         leftMargin: window.unit * 0.4
@@ -146,12 +229,12 @@ Window {
             // With large text, each label goes above its control.
             readonly property bool narrow: width < window.unit * 34
             // Whether any control has a label beside it to line up with.
-            readonly property bool columns: window.shown.items.some(item => [Preferences.Choice, Preferences.Picker, Preferences.Number].includes(item.kind))
+            readonly property bool columns: window.items.some(item => [Preferences.Choice, Preferences.Looks, Preferences.Picker, Preferences.Number].includes(item.kind))
             readonly property real labelWidth: width * 0.34
             width: view.width - window.unit * 0.8
             spacing: window.unit
             Repeater {
-                model: window.shown.items
+                model: window.items
                 onModelChanged: view.contentY = -view.topMargin
                 delegate: Item {
                     id: entry
@@ -161,11 +244,13 @@ Window {
                     readonly property bool named: !wide && modelData.kind !== Preferences.Switch && modelData.kind !== Preferences.Button
                     readonly property bool above: named && form.narrow
                     // A button after a list belongs with it.
-                    readonly property bool listed: modelData.kind === Preferences.Button && window.shown.items[index - 1]?.kind === Preferences.List
+                    readonly property bool listed: modelData.kind === Preferences.Button && window.items[index - 1]?.kind === Preferences.List
                     readonly property bool indented: !wide && !listed && !form.narrow && form.columns
-                    visible: (window.revision, window.preferences.applies(modelData.id))
+                    // One that goes on the same line as this.
+                    readonly property var beside: window.items[index + 1]?.beside ? window.items[index + 1] : null
+                    visible: !modelData.beside && (window.revision, window.preferences.applies(modelData.id))
                     width: form.width
-                    height: control.y + control.height
+                    height: line.y + line.height
                     Label {
                         visible: entry.named
                         width: entry.above ? parent.width : form.labelWidth - window.unit
@@ -173,26 +258,44 @@ Window {
                         font.weight: Font.DemiBold
                         text: entry.modelData.title
                     }
-                    Loader {
-                        id: control
+                    Flow {
+                        id: line
                         x: entry.indented ? form.labelWidth : 0
                         y: entry.above ? window.unit * 2.2 : 0
                         width: parent.width - x
-                        readonly property var item: entry.modelData
-                        sourceComponent: ({
-                                [Preferences.Switch]: toggle,
-                                [Preferences.Choice]: choice,
-                                [Preferences.Picker]: opener,
-                                [Preferences.Number]: number,
-                                [Preferences.Button]: button,
-                                [Preferences.List]: rows,
-                                [Preferences.Shortcuts]: shortcuts,
-                                [Preferences.Preview]: preview
-                            })[item.kind]
+                        spacing: window.unit
+                        Loader {
+                            width: entry.beside ? implicitWidth : line.width
+                            readonly property var item: entry.modelData
+                            sourceComponent: window.control(item.kind)
+                        }
+                        Label {
+                            visible: entry.beside
+                            leftPadding: window.unit
+                            font.weight: Font.DemiBold
+                            text: entry.beside?.title ?? ""
+                        }
+                        Loader {
+                            active: entry.beside
+                            readonly property var item: entry.beside
+                            sourceComponent: active ? window.control(item.kind) : null
+                        }
                     }
                 }
             }
         }
+    }
+    function control(kind) {
+        return ({
+                [Preferences.Switch]: toggle,
+                [Preferences.Choice]: choice,
+                [Preferences.Looks]: looks,
+                [Preferences.Picker]: opener,
+                [Preferences.Number]: number,
+                [Preferences.Button]: button,
+                [Preferences.List]: rows,
+                [Preferences.Shortcuts]: shortcuts
+            })[kind];
     }
     Shortcut { sequences: [StandardKey.Cancel]; enabled: !picker.visible; onActivated: window.close() }
 
@@ -254,6 +357,7 @@ Window {
     Component {
         id: opener
         Item {
+            implicitWidth: press.width
             implicitHeight: press.height
             Press {
                 id: press
@@ -274,20 +378,123 @@ Window {
             Press { text: "+"; Accessible.name: qsTr("%1, bigger").arg(item.title); onClicked: parent.step(1) }
         }
     }
-    Component {
-        id: preview
-        Item {
-            implicitHeight: sample.height
-            CursorSample {
-                id: sample
-                settings: window.settings
-                width: Math.min(parent.width, implicitWidth)
-                height: implicitHeight
+    // A window in the colours of the dark or the light theme.
+    component Picture: Rectangle {
+        id: picture
+        required property bool dark
+        readonly property var look: (window.revision, window.settings.look(dark))
+        readonly property real dot: height / 10
+        color: look.ground
+        Rectangle {
+            width: parent.width * 0.3
+            height: parent.height
+            color: picture.look.panel
+            Column {
+                x: picture.dot
+                y: picture.dot
+                spacing: picture.dot * 0.7
+                Repeater {
+                    model: 3
+                    Rectangle {
+                        required property int index
+                        width: picture.width * 0.3 - picture.dot * 2
+                        height: picture.dot
+                        radius: picture.dot * 0.25
+                        color: index ? picture.look.line : picture.look.projects[0]
+                    }
+                }
             }
-            Rectangle {
-                anchors { fill: sample; margins: -1 }
-                color: "transparent"
-                border { width: 1; color: window.settings.colours.line }
+        }
+        Column {
+            x: picture.width * 0.3 + picture.dot * 1.2
+            y: picture.dot * 1.2
+            spacing: picture.dot * 0.8
+            Repeater {
+                model: [0.5, 0.36, 0.44, 0.16]
+                Rectangle {
+                    required property real modelData
+                    required property int index
+                    width: picture.width * 0.7 * modelData
+                    height: picture.dot * 0.7
+                    color: index % 3 ? picture.look.soft : picture.look.text
+                }
+            }
+        }
+        Rectangle {
+            anchors.bottom: parent.bottom
+            width: parent.width
+            height: picture.dot * 1.6
+            color: picture.look.panel
+        }
+    }
+    Component {
+        id: looks
+        Flow {
+            id: group
+            readonly property string value: window.read(item.id)
+            readonly property var options: window.preferences.options(item.id)
+            spacing: window.unit
+            Accessible.role: Accessible.Grouping
+            Accessible.name: item.title
+            function step(from, by) {
+                const next = (from + by + options.length) % options.length;
+                window.preferences.set(item.id, options[next][0]);
+                tiles.itemAt(next).forceActiveFocus(Qt.TabFocusReason);
+            }
+            Repeater {
+                id: tiles
+                model: group.options
+                Item {
+                    id: tile
+                    required property var modelData
+                    required property int index
+                    readonly property bool chosen: group.value === modelData[0]
+                    width: window.unit * 8.5
+                    height: frame.height + window.unit * 2
+                    activeFocusOnTab: chosen || activeFocus
+                    Keys.onRightPressed: group.step(index, 1)
+                    Keys.onLeftPressed: group.step(index, -1)
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: modelData[1]
+                    Accessible.checked: chosen
+                    Accessible.onPressAction: window.preferences.set(item.id, modelData[0])
+                    Rectangle {
+                        visible: tile.activeFocus
+                        anchors { fill: frame; margins: -window.unit * 0.3 }
+                        radius: window.unit * 0.55
+                        color: "transparent"
+                        border { width: Math.max(2, window.unit * 0.15); color: window.settings.projectColours[0] }
+                    }
+                    Rectangle {
+                        id: frame
+                        width: parent.width
+                        height: width * 0.62
+                        radius: window.unit * 0.3
+                        color: tile.chosen ? window.settings.colours.text : window.settings.colours.line
+                        readonly property real edge: tile.chosen ? Math.max(3, window.unit * 0.2) : 2
+                        Item {
+                            anchors { fill: parent; margins: frame.edge }
+                            clip: true
+                            Picture { anchors.fill: parent; dark: tile.modelData[0] === "dark" }
+                            // Follow system: half of each.
+                            Item {
+                                visible: tile.modelData[0] === "system"
+                                x: parent.width / 2
+                                width: parent.width / 2
+                                height: parent.height
+                                clip: true
+                                Picture { x: -parent.x; width: parent.width * 2; height: parent.height; dark: true }
+                            }
+                        }
+                    }
+                    Label {
+                        anchors { top: frame.bottom; horizontalCenter: parent.horizontalCenter }
+                        width: Math.min(implicitWidth, parent.width)
+                        text: tile.modelData[1]
+                        font.weight: tile.chosen ? Font.DemiBold : Font.Normal
+                    }
+                    TapHandler { onTapped: { tile.forceActiveFocus(); window.preferences.set(item.id, tile.modelData[0]); } }
+                }
             }
         }
     }

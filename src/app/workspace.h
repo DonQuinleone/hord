@@ -131,8 +131,6 @@ class Workspace : public QAbstractListModel {
   // Where the window was, and whether it was maximised or full screen.
   QJsonObject window() const { return window_; }
   void setWindow(const QJsonObject& window);
-  // Makes the projects that are open now the ones to start with.
-  void startWithTheseProjects();
   void openHost(const RemoteHost& host);
   void openTool(const Tool& tool);
   void select(size_t project, size_t session);
