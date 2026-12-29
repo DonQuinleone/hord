@@ -484,6 +484,31 @@ QVariantMap Settings::glass() const {
   return result;
 }
 
+QString Settings::cursorTrail() const {
+  const auto style = value("cursorTrail", "off").toString();
+  // Before there were styles, this was the length.
+  return style == "short" || style == "long" ? "smear" : style;
+}
+
+QString Settings::cursorTrailLength() const {
+  const auto old = value("cursorTrail", "off").toString();
+  return value("cursorTrailLength", old == "long" ? "long" : "short").toString();
+}
+
+const QStringList& Settings::projectColourIds() {
+  static const QStringList ids = {"teal", "orange", "green", "purple", "pink", "gold", "blue", "grey"};
+  return ids;
+}
+
+hord::Colours Settings::terminalColours() const {
+  auto colours = colourTheme().terminal;
+  const auto choice = cursorColour();
+  const auto index = projectColourIds().indexOf(choice);
+  const QColor chosen = index >= 0 ? QColor(colourTheme().projects.value(index).toString()) : choice.startsWith('#') ? QColor(choice) : QColor();
+  if (chosen.isValid()) colours.cursor = {uint8_t(chosen.red()), uint8_t(chosen.green()), uint8_t(chosen.blue())};
+  return colours;
+}
+
 GhosttyCursorStyle Settings::cursorStyle() const {
   const auto shape = cursor();
   return shape == "bar"         ? GHOSTTY_CURSOR_STYLE_BAR

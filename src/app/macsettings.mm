@@ -1,6 +1,10 @@
 #import <AppKit/AppKit.h>
 
 #include <algorithm>
+#include <memory>
+
+#include <QQuickItem>
+#include <QQuickView>
 
 #include "app/logos.h"
 #include "app/preferences.h"
@@ -589,6 +593,7 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
   Settings* _settings;
   NSMutableArray* _controls;
   NSGridView* _grid;
+  std::unique_ptr<QQuickView> _sample;
   // Whether the number field in use holds something not yet applied.
   BOOL _typed;
 }
@@ -669,6 +674,30 @@ static NSPasteboardType const kRow = @"io.github.donquinleone.hord.row";
         [self addChildViewController:list];
         control = list.view;
         wide = YES;
+        break;
+      }
+      case Preferences::Preview: {
+        // The same drawing as in the terminal, in a Qt view of its own.
+        _sample = std::make_unique<QQuickView>();
+        _sample->setInitialProperties({{"settings", QVariant::fromValue(_settings)}});
+        _sample->setResizeMode(QQuickView::SizeRootObjectToView);
+        _sample->loadFromModule("Hord", "CursorSample");
+        NSView* sample = (__bridge NSView*)reinterpret_cast<void*>(_sample->winId());
+        NSLayoutConstraint* width = [sample.widthAnchor constraintEqualToConstant:0];
+        NSLayoutConstraint* height = [sample.heightAnchor constraintEqualToConstant:0];
+        [NSLayoutConstraint activateConstraints:@[ width, height ]];
+        // Beside its label, with very large text it shows what fits.
+        QQuickItem* root = _sample->rootObject();
+        const auto fit = [root, width, height] {
+          width.constant = std::min<CGFloat>(root->implicitWidth(), 360);
+          height.constant = root->implicitHeight();
+        };
+        fit();
+        QObject::connect(root, &QQuickItem::implicitWidthChanged, root, fit);
+        QObject::connect(root, &QQuickItem::implicitHeightChanged, root, fit);
+        _sample->show();
+        control = sample;
+        named = YES;
         break;
       }
       case Preferences::Shortcuts: {
