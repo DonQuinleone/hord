@@ -7,8 +7,10 @@ Window {
     required property real unit
 
     title: qsTr("About Hord")
-    width: Math.min(column.implicitWidth + unit * 5, Screen.desktopAvailableWidth * 0.9)
-    height: Math.min(column.implicitHeight + unit * 4, Screen.desktopAvailableHeight * 0.9)
+    Component.onCompleted: {
+        width = Math.min(column.implicitWidth + unit * 5, Screen.desktopAvailableWidth * 0.9);
+        height = Math.min(column.implicitHeight + unit * 4, Screen.desktopAvailableHeight * 0.9);
+    }
     color: settings.colours.ground
     transientParent: null
 

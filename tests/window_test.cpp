@@ -1398,6 +1398,20 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(app.terminal()->output(before), "[dropped]");
   }
 
+  void keepsTheSettingsWindowSize() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.settings.setFontSize(16);
+    app.key(Qt::Key_Comma, kMod);
+    QPointer window = app.window->findChild<QQuickWindow*>("settings");
+    QVERIFY(QTest::qWaitForWindowExposed(window));
+    const auto size = window->size();
+    // A tiling window manager would keep the window as it is, and lay nothing out again.
+    app.settings.setFontSize(18);
+    QTest::qWait(50);
+    QCOMPARE(window->size(), size);
+  }
+
   void hasSettings() {
     App app;
     QTRY_VERIFY(app.atPrompt());
