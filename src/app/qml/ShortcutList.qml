@@ -10,7 +10,7 @@ Item {
     property string message
     readonly property var rows: {
         const words = filter.text.toLowerCase().split(" ").filter(Boolean);
-        return settings.shortcuts.filter(row => words.every(word => (row.label + " " + row.keys + " " + row.commandKeys).toLowerCase().includes(word)));
+        return settings.shortcuts.filter(row => words.every(word => (row.label + " " + row.keys).toLowerCase().includes(word)));
     }
     readonly property var current: rows.find(row => row.id === chosen) ?? rows[0]
 
@@ -60,7 +60,7 @@ Item {
         }
     }
     function describe(row) {
-        return [row.label, row.keys || qsTr("no shortcut"), row.commandKeys ? qsTr("%1 in command mode").arg(row.commandKeys) : ""].filter(Boolean).join(", ");
+        return row.label + ", " + (row.keys || qsTr("no shortcut"));
     }
 
     component Cell: Text {
@@ -72,15 +72,13 @@ Item {
     // With large text, the shortcuts go on a line of their own.
     readonly property bool narrow: width < unit * 28
     readonly property real keysAt: narrow ? unit * 0.6 : width * 0.5
-    readonly property real commandKeysAt: width * (narrow ? 0.5 : 0.72)
     Item {
         id: headings
         anchors { top: filter.bottom; topMargin: page.unit * 0.8 }
         width: parent.width
         height: page.unit * 1.6
         Cell { visible: !page.narrow; x: page.unit * 0.6; text: qsTr("Action"); color: page.settings.colours.soft }
-        Cell { x: page.keysAt; text: qsTr("Any time"); color: page.settings.colours.soft }
-        Cell { x: page.commandKeysAt; width: parent.width - x; text: qsTr("Command mode"); color: page.settings.colours.soft }
+        Cell { x: page.keysAt; text: qsTr("Keys"); color: page.settings.colours.soft }
     }
     ListView {
         id: list
@@ -115,12 +113,11 @@ Item {
             Cell {
                 x: page.keysAt
                 anchors.verticalCenterOffset: page.narrow ? page.unit * 0.75 : 0
-                width: page.commandKeysAt - x - page.unit * 0.5
+                width: row.width - x - page.unit * 0.5
                 text: page.recording && row.current ? qsTr("Press keys") : row.modelData.keys
                 color: row.ink
                 font.weight: row.modelData.changed || (page.recording && row.current) ? Font.Bold : Font.Normal
             }
-            Cell { x: page.commandKeysAt; anchors.verticalCenterOffset: page.narrow ? page.unit * 0.75 : 0; width: row.width - x; text: row.modelData.commandKeys; color: row.ink }
             TapHandler {
                 onTapped: { page.chosen = row.modelData.id; page.show(); filter.forceActiveFocus(); }
                 onDoubleTapped: page.record()

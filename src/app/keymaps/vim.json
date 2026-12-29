@@ -1,23 +1,9 @@
 {
-  "command": {
-    "k": "previous-command",
-    "j": "next-command",
-    "K": "extend-previous",
-    "J": "extend-next",
-    "v": "extend",
-    "y": "copy",
-    "Y": "copy-with-command",
-    "p": "paste",
-    "g g": "first-command",
-    "G": "last-command",
-    "Ctrl+U": "half-page-up",
-    "Ctrl+D": "half-page-down",
-    "Ctrl+B": "page-up",
-    "Ctrl+F": "page-down",
-    "h": "previous-terminal",
-    "l": "next-terminal",
-    "H": "previous-project",
-    "L": "next-project",
+  "terminal": {
+    "Ctrl+W Ctrl+W": "send-prefix",
+    "Ctrl+W n": "new-shell",
+    "Ctrl+W c": "close-terminal",
+    "Ctrl+W q": "close-terminal",
     "Ctrl+W v": "split-right",
     "Ctrl+W s": "split-down",
     "Ctrl+W h": "go-left",
@@ -27,11 +13,8 @@
     "Ctrl+W +": "bigger-split",
     "Ctrl+W -": "smaller-split",
     "Ctrl+W o": "zoom-split",
-    "Ctrl+W c": "close-terminal",
-    "/": "commands",
-    ":": "search",
-    "i": "terminal-mode",
-    "a": "terminal-mode",
-    "q": "terminal-mode"
+    "Ctrl+W w": "next-terminal",
+    "Ctrl+W W": "previous-terminal",
+    "Ctrl+W /": "search"
   }
 }

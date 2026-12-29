@@ -43,8 +43,6 @@ const QList<Action>& Keymap::actions() {
       {"copy", "Copy output"},
       {"copy-with-command", "Copy command and output"},
       {"paste", "Paste"},
-      {"command-mode", "Command mode"},
-      {"terminal-mode", "Terminal mode"},
       {"new-shell", "New terminal"},
       {"new-tool", "New AI terminal"},
       {"close-terminal", "Close terminal"},
@@ -102,7 +100,7 @@ const QList<Action>& Keymap::actions() {
       {"full-screen", "Full screen"},
       {"minimise", "Minimise"},
       {"quit", "Quit Hord"},
-      {"send-prefix", "Send Ctrl+B"},
+      {"send-prefix", "Send the prefix key"},
       {"terminal-1", "Terminal 1"},
       {"terminal-2", "Terminal 2"},
       {"terminal-3", "Terminal 3"},
@@ -186,32 +184,29 @@ int Keymap::combination(const QKeyEvent& event) {
   return withoutImpliedShift(key, modifiers);
 }
 
-void Keymap::layer(const QJsonObject& modes) {
-  for (const auto& [name, mode] : {std::pair<QString, Mode>{"terminal", TerminalMode}, {"command", CommandMode}}) {
-    const QJsonObject keys = modes[name].toObject();
-    for (auto it = keys.begin(); it != keys.end(); ++it) {
-      QString text = it.key();
-      if (text.startsWith("mac:") || text.startsWith("linux:")) {
-        if (text.startsWith("mac:") != kMac) continue;
-        text = text.mid(text.indexOf(':') + 1);
-      }
-      const auto sequence = parse(text, kMac);
-      const QString action = it.value().toString();
-      const bool known = action.startsWith(kMacroPrefix) || std::any_of(actions().begin(), actions().end(), [&](const Action& a) { return action == a.id; });
-      if (sequence.isEmpty() || (!known && !it.value().isNull())) {
-        problems_.append(it.key());
-      } else if (known) {
-        keys_[mode].insert(sequence, action);
-      } else {
-        keys_[mode].remove(sequence);
-      }
+void Keymap::layer(const QJsonObject& set) {
+  const QJsonObject keys = set["terminal"].toObject();
+  for (auto it = keys.begin(); it != keys.end(); ++it) {
+    QString text = it.key();
+    if (text.startsWith("mac:") || text.startsWith("linux:")) {
+      if (text.startsWith("mac:") != kMac) continue;
+      text = text.mid(text.indexOf(':') + 1);
+    }
+    const auto sequence = parse(text, kMac);
+    const QString action = it.value().toString();
+    const bool known = action.startsWith(kMacroPrefix) || std::any_of(actions().begin(), actions().end(), [&](const Action& a) { return action == a.id; });
+    if (sequence.isEmpty() || (!known && !it.value().isNull())) {
+      problems_.append(it.key());
+    } else if (known) {
+      keys_.insert(sequence, action);
+    } else {
+      keys_.remove(sequence);
     }
   }
 }
 
 void Keymap::load(const QString& set, const QJsonObject& overrides) {
-  keys_[0].clear();
-  keys_[1].clear();
+  keys_.clear();
   typed_.clear();
   problems_.clear();
   layer(readSet("standard"));
@@ -219,7 +214,7 @@ void Keymap::load(const QString& set, const QJsonObject& overrides) {
   layer(overrides);
 }
 
-Keymap::Match Keymap::press(const QKeyEvent& event, Mode mode) {
+Keymap::Match Keymap::press(const QKeyEvent& event) {
   switch (event.key()) {
     case Qt::Key_Shift:
     case Qt::Key_Control:
@@ -231,17 +226,12 @@ Keymap::Match Keymap::press(const QKeyEvent& event, Mode mode) {
   }
   typed_.append(combination(event));
   const QList<int> typed = typed_;
-  // Window shortcuts work in command mode too.
-  for (const Mode m : {mode, TerminalMode}) {
-    if (const auto it = keys_[m].constFind(typed); it != keys_[m].constEnd()) {
-      typed_.clear();
-      return {it.value(), false};
-    }
+  if (const auto it = keys_.constFind(typed); it != keys_.constEnd()) {
+    typed_.clear();
+    return {it.value(), false};
   }
-  for (const Mode m : {mode, TerminalMode}) {
-    for (auto it = keys_[m].keyBegin(); it != keys_[m].keyEnd(); ++it) {
-      if (it->size() > typed.size() && it->first(typed.size()) == typed) return {{}, true};
-    }
+  for (auto it = keys_.keyBegin(); it != keys_.keyEnd(); ++it) {
+    if (it->size() > typed.size() && it->first(typed.size()) == typed) return {{}, true};
   }
   typed_.clear();
   // A key that ends no sequence is swallowed with the prefix, as tmux does.
@@ -251,15 +241,10 @@ Keymap::Match Keymap::press(const QKeyEvent& event, Mode mode) {
 bool Keymap::claims(const QKeyEvent& event) const {
   if (!typed_.isEmpty()) return true;
   const int key = combination(event);
-  for (const auto& keys : keys_) {
-    for (auto it = keys.keyBegin(); it != keys.keyEnd(); ++it) {
-      if (it->first() == key) return true;
-    }
-  }
-  return false;
+  return std::any_of(keys_.keyBegin(), keys_.keyEnd(), [&](const QList<int>& sequence) { return sequence.first() == key; });
 }
 
-QList<QList<int>> Keymap::sequences(const QString& action) const { return keys_[TerminalMode].keys(action); }
+QList<QList<int>> Keymap::sequences(const QString& action) const { return keys_.keys(action); }
 
 QString Keymap::menuShortcut(const QString& action) const {
   QString best;
@@ -270,9 +255,9 @@ QString Keymap::menuShortcut(const QString& action) const {
   return best;
 }
 
-QStringList Keymap::shortcuts(const QString& action, Mode mode) const {
+QStringList Keymap::shortcuts(const QString& action) const {
   QStringList result;
-  for (auto it = keys_[mode].begin(); it != keys_[mode].end(); ++it) {
+  for (auto it = keys_.begin(); it != keys_.end(); ++it) {
     if (it.value() != action) continue;
     QStringList parts;
     for (const int key : it.key()) {
@@ -288,4 +273,4 @@ QStringList Keymap::shortcuts(const QString& action, Mode mode) const {
   return result;
 }
 
-QString Keymap::shortcut(const QString& action, Mode mode) const { return shortcuts(action, mode).value(0); }
+QString Keymap::shortcut(const QString& action) const { return shortcuts(action).value(0); }
