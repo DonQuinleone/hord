@@ -489,7 +489,7 @@ QList<std::array<QString, 3>> Workspace::markable() const {
   for (const auto& host : hosts_.all()) {
     single.append({host.command, host.name, host.source});
     for (const auto& group : host.groups) {
-      if (!sizes[group]++) groups.append({group, group, {}});
+      if (!sizes[group]++) groups.append({group, group, QString()});
     }
   }
   for (auto& group : groups) group[2] = sizes[group[0]] == 1 ? tr("1 host") : tr("%1 hosts").arg(sizes[group[0]]);
