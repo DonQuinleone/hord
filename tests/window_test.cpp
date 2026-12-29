@@ -2147,10 +2147,18 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
               R"(#!/bin/sh
 echo '{"_meta": {"hostvars": {}}, "web": {"hosts": ["web1.example.com", "web2.example.com"]}}'
 )", true);
-    writeFile(bin + "direnv", "#!/bin/sh\n[ \"$1\" = exec ] || exit 2\ncd \"$2\" && shift 2 && PATH=\"$PWD/.venv/bin:$PATH\" exec \"$@\"\n", true);
+    writeFile(bin + "direnv", "#!/bin/sh\n[ \"$1\" = exec ] || exit 2\necho 'direnv: loading .envrc' >&2\ncd \"$2\" && shift 2 && PATH=\"$PWD/.venv/bin:$PATH\" exec \"$@\"\n", true);
+    const auto empty = home_.path() + "/empty";
+    QDir().mkpath(empty + "/.venv/bin");
+    writeFile(empty + "/ansible.cfg", {});
+    writeFile(empty + "/.envrc", "source .venv/bin/activate\n");
+    writeFile(empty + "/.venv/bin/ansible-inventory", "#!/bin/sh\necho '{\"_meta\": {\"hostvars\": {}}}'\n", true);
+    QDir().mkpath(home_.path() + "/plain");
+    QFile::copy(project + "/ansible.cfg", home_.path() + "/plain/ansible.cfg");
     HostList list;
-    list.refresh({{"ansible", "~/project", {}, {}}});
-    QTRY_COMPARE(list.status(), QStringList("2 hosts"));
+    list.refresh({{"ansible", "~/project", {}, {}}, {"ansible", "~/empty", {}, {}}, {"ansible", "~/plain", {}, {}}});
+    // What direnv says as it loads is no complaint, and a folder without an .envrc is read as before.
+    QTRY_COMPARE(list.status(), QStringList({"2 hosts", "0 hosts", "Not installed"}));
   }
 };
 
