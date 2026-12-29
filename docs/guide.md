@@ -257,13 +257,25 @@ Transparency, under Appearance in the settings, lets what is behind the window s
 
 ## Cursor
 
-Terminal in the settings has the cursor's shape, whether it blinks, and a trail that shows where it jumped from.
+Terminal in the settings has the cursor's shape and colour, how it is animated, and a trail that shows where it jumped from. Below them, a few lines of a terminal show the cursor as you have it, typing and then jumping about.
 
 - The shape applies until a program asks for its own, as vim does.
-- A cursor that blinks stays on while you type.
-- The trail is for jumps. Typing leaves none.
+- The colour is the theme's own or one of the project colours, so it follows the theme between light and dark. A program can still set its own.
+- Animate the cursor says when: when a program asks, always or never. Cursor animation says how: Blink, Fade (a soft blink), Pulse (brighter and dimmer, never off) or Glow (steady, with a halo that comes and goes).
+- An animated cursor stays on while you type.
+- The trail is for jumps, and typing leaves none. Smear stretches the cursor to where it was, Comet leaves a tapering streak, Sparks scatters a few, Echo leaves fading copies along the way and Ripple sends a ring out from where it lands. Trail length makes any of them last longer.
 
-![A long trail behind the cursor](images/trail-macos.png)
+![A comet trail](images/trail-comet-dark.png)
+
+![Sparks](images/trail-sparks-dark.png)
+
+![An echo](images/trail-echo-dark.png)
+
+![A ripple where the cursor lands](images/trail-ripple-dark.png)
+
+![A smear](images/trail-smear-dark.png)
+
+![A cursor that glows](images/glow-dark.png)
 
 ## Animations
 
@@ -308,8 +320,11 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
   "transparency": 0,
   "blur": true,
   "cursor": "block",
+  "cursorColour": "theme",
   "cursorBlink": "program",
+  "cursorAnimation": "blink",
   "cursorTrail": "off",
+  "cursorTrailLength": "short",
   "keymap": "vim",
   "keepRunning": true,
   "opens": "terminals",
@@ -341,7 +356,7 @@ Everything is kept in `~/.config/hord/settings.json`, which you can also edit. C
 - `fontSize` is any size from 6 to 200. The project list, search box and bottom bar scale with it. `normalFontSize` is the size Cmd+0 goes back to.
 - `theme` is `dark`, `light` or `system`. `darkTheme` and `lightTheme` name the theme for each.
 - `transparency` is a percentage from 0 to 90. `blur` is for macOS.
-- `cursor` is `block`, `bar`, `underline` or `outline`. `cursorBlink` is `program`, `on` or `off`. `cursorTrail` is `off`, `short` or `long`.
+- `cursor` is `block`, `bar`, `underline` or `outline`. `cursorColour` is `theme`, a project colour (`teal`, `orange`, `green`, `purple`, `pink`, `gold`, `blue` or `grey`) or any colour such as `#ff8800`. `cursorBlink` is `program`, `on` or `off`, and `cursorAnimation` is `blink`, `fade`, `pulse` or `glow`. `cursorTrail` is `off`, `smear`, `comet`, `sparks`, `echo` or `ripple`, and `cursorTrailLength` is `short` or `long`.
 - `projectWidth` is the width of the project list, in multiples of its text size.
 - `keymap` is `standard`, `vim`, `emacs` or `tmux`.
 - `optionAsAlt` is for macOS: `left`, `right`, `both` or `none`. Other Option keys type symbols.

@@ -45,6 +45,7 @@ class Preferences : public QObject {
     Button,
     List,       // rows that can be added and removed
     Shortcuts,  // the table of shortcuts
+    Preview,    // shows the settings above it at work
   };
   Q_ENUM(Kind)
   struct Item {
