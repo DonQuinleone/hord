@@ -17,6 +17,7 @@
 #include "app/hosts.h"
 #include "app/logos.h"
 #include "app/keymap.h"
+#include "app/localmodel.h"
 #include "app/parts.h"
 #include "app/preferences.h"
 #include "app/secret.h"
@@ -504,9 +505,9 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     App app;
     QTRY_VERIFY(app.atPrompt());
     app.settings.setRedact(true);
-    app.settings.setRedactModel("none");
-    QVERIFY(app.settings.addRedactPattern("*@example.com").isEmpty());
-    QVERIFY(!app.settings.addRedactPattern("two words").isEmpty());
+    app.settings.setRedactWith("patterns");
+    QVERIFY(app.settings.addRedactRule({"Mail", "glob", "*@example.com"}).isEmpty());
+    QVERIFY(!app.settings.addRedactRule({"Two", "glob", "two words"}).isEmpty());
     app.run("echo DB_PASSWORD=hunter22 jo@example.com");
     app.key(Qt::Key_C, kMod);
     QCOMPARE(QGuiApplication::clipboard()->text(), "DB_PASSWORD=******** **************");
@@ -515,6 +516,85 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     app.settings.setRedact(false);
     app.key(Qt::Key_C, kMod);
     QCOMPARE(QGuiApplication::clipboard()->text(), "DB_PASSWORD=hunter22 jo@example.com");
+  }
+
+  void keepsRedactionRules() {
+    // Globs that older versions kept in the settings move to the rules file
+    // when there is one.
+    writeFile(Settings::directory() + "/settings.json", R"({"redactPatterns": ["*@example.com"]})");
+    const RedactRule mail{"*@example.com", "glob", "*@example.com"};
+    {
+      Settings settings;
+      QVERIFY(!QFile::exists(settings.rulesPath()));
+      QCOMPARE(settings.redactRules(), QList(stockRules()) << mail);
+      settings.setRedact(true);
+      QVERIFY(QFile::exists(settings.rulesPath()));
+    }
+    QFile file(Settings::directory() + "/settings.json");
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(!file.readAll().contains("redactPatterns"));
+
+    Settings settings;
+    QCOMPARE(settings.redactRules(), QList(stockRules()) << mail);
+    QVERIFY(!settings.addRedactRule({"Broken", "regex", "(abc"}).isEmpty());
+    QVERIFY(!settings.addRedactRule({"", "glob", "x*"}).isEmpty());
+    const RedactRule orders{"Orders", "regex", R"(ORD-\d+)"}, keys{"Keys", "regex", R"(KEY-\d+)", false};
+    QVERIFY(settings.addRedactRule(orders).isEmpty());
+    QVERIFY(settings.changeRedactRule(0, keys).isEmpty());
+    QVERIFY(settings.removeRedactRule(1).isEmpty());
+    QCOMPARE(settings.redactRules().size(), stockRules().size() + 1);
+    QCOMPARE(settings.redactRules().first(), keys);
+    QCOMPARE(Settings().redactRules(), settings.redactRules());
+
+    // Restoring puts back the stock rules and keeps the user's own.
+    QVERIFY(settings.restoreRedactRules().isEmpty());
+    QCOMPARE(settings.redactRules(), QList(stockRules()) << keys << mail << orders);
+
+    // A rules file that does not read is never written over.
+    writeFile(settings.rulesPath(), "{");
+    Settings broken;
+    QCOMPARE(broken.redactRules(), stockRules());
+    QVERIFY(!broken.addRedactRule(orders).isEmpty());
+    QFile rules(settings.rulesPath());
+    QVERIFY(rules.open(QIODevice::ReadOnly));
+    QCOMPARE(rules.readAll(), "{");
+  }
+
+  void showsRedactionRules() {
+    App app;
+    QTRY_VERIFY(app.atPrompt());
+    app.settings.setRedact(true);
+    auto* preferences = app.window->property("preferences").value<Preferences*>();
+    QVERIFY(preferences->applies("redact-rules"));
+    QCOMPARE(preferences->rows("redact-rules").size(), stockRules().size());
+    QVERIFY(preferences->add("redact-rules", {"glob", "Mail", "*@example.com"}).isEmpty());
+    const auto last = int(stockRules().size());
+    QCOMPARE(preferences->rows("redact-rules")[last].toMap()["values"].toStringList(), QStringList({"glob", "Mail", "*@example.com"}));
+    QVERIFY(preferences->change("redact-rules", last, {"glob", "Mail", "*@example.org"}).isEmpty());
+    preferences->enable("redact-rules", last, false);
+    QCOMPARE(app.settings.redactRules()[last], (RedactRule{"Mail", "glob", "*@example.org", false}));
+    QCOMPARE(preferences->rows("redact-rules")[last].toMap()["on"], false);
+
+    // Each model says what it weighs, and one is recommended.
+    app.settings.setRedactWith("model");
+    QVERIFY(preferences->applies("redact-model"));
+    QVERIFY(preferences->applies("download-model"));
+    QVERIFY(!preferences->applies("remove-model"));
+    QCOMPARE(preferences->value("redact-model"), LocalModel::recommended());
+    const auto options = preferences->options("redact-model");
+    QCOMPARE(options.size(), LocalModel::offers().size() + 1);
+    QCOMPARE(std::count_if(options.begin(), options.end(), [](const QVariant& option) { return option.toList()[1].toString().contains("(recommended)"); }), 1);
+  }
+
+  void recommendsModels() {
+    constexpr qint64 gib = qint64(1) << 30;
+    QCOMPARE(LocalModel::recommended(8 * gib, true), "llama3.2-3b");
+    QCOMPARE(LocalModel::recommended(16 * gib, true), "llama3.2-3b");
+    QCOMPARE(LocalModel::recommended(24 * gib, true), "llama3.2-3b");
+    QCOMPARE(LocalModel::recommended(32 * gib, true), "qwen2.5-7b");
+    QCOMPARE(LocalModel::recommended(8 * gib, false), "llama3.2-3b");
+    QCOMPARE(LocalModel::recommended(64 * gib, false), "llama3.2-3b");
+    for (const auto& offer : LocalModel::offers()) QVERIFY(offer.url.startsWith("https://huggingface.co/") && offer.sha256.size() == 64);
   }
 
   void trailsFollowJumpsOnly() {
@@ -1882,6 +1962,8 @@ printf '\033_Ga=T,f=24,s=1,v=1,c=6,r=3,t=f;%s\033\\\n' "$(printf %s "$HOME/red" 
     app.settings.addMacro({"Bank password", "pass show bank", "secret"});
     app.settings.addMacro({"Today's date", "date +%F", "type"});
     app.settings.addMacro({"Restart nginx", "sudo systemctl restart nginx", "here"});
+    app.settings.setRedact(true);
+    app.settings.setRedactWith("model");
     for (const auto& [theme, size] : {std::pair<QString, int>{"dark", 14}, {"light", 32}}) {
       app.settings.setTheme(theme);
       app.settings.setFontSize(size);

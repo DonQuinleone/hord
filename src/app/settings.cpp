@@ -18,6 +18,8 @@
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextTable>
+
+#include "app/localmodel.h"
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
 #include <QAccessibilityHints>
 #endif
@@ -93,17 +95,25 @@ Settings::Settings(QObject* parent) : QObject(parent) {
   connect(&save_, &QTimer::timeout, this, &Settings::save);
   QDir().mkpath(directory());
   load();
+  loadRules();
+  if (redact()) keepRedactRules();
   auto* watcher = new QFileSystemWatcher({directory()}, this);
-  if (QFile::exists(path())) watcher->addPath(path());
+  for (const auto& file : {path(), rulesPath()}) {
+    if (QFile::exists(file)) watcher->addPath(file);
+  }
   const auto reload = [this, watcher] {
-    // Saving replaces the file, so watch the one that is there now.
-    watcher->removePath(path());
-    watcher->addPath(path());
+    // Saving replaces a file, so watch the one that is there now.
+    for (const auto& file : {path(), rulesPath()}) {
+      watcher->removePath(file);
+      if (QFile::exists(file)) watcher->addPath(file);
+    }
     load();
+    loadRules();
   };
   connect(watcher, &QFileSystemWatcher::directoryChanged, this, reload);
   connect(watcher, &QFileSystemWatcher::fileChanged, this, reload);
   connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, &Settings::changed);
+  localModel_ = new LocalModel(this);
 #if QT_VERSION >= QT_VERSION_CHECK(6, 12, 0)
   connect(QGuiApplication::styleHints()->accessibility(), &QAccessibilityHints::motionPreferenceChanged, this, &Settings::changed);
 #endif
@@ -137,6 +147,7 @@ void Settings::load() {
     }
   }
   for (auto it = pending_.begin(); it != pending_.end(); ++it) next[it.key()] = it.value();
+  for (const auto& key : forgotten_) next.remove(key);
   const bool first = keymap_.shortcut("search").isEmpty();
   if (next == values_ && !first) return;
   values_ = next;
@@ -162,6 +173,14 @@ void Settings::set(const QString& key, const QJsonValue& value) {
   if (readable_) save_.start();
 }
 
+void Settings::forget(const QString& key) {
+  if (!values_.contains(key)) return;
+  values_.remove(key);
+  pending_.remove(key);
+  forgotten_.append(key);
+  if (readable_) save_.start();
+}
+
 void Settings::loadKeys() {
   keymap_.load(keymapName(), values_.value("keys").toObject());
   emit keysChanged();
@@ -173,6 +192,7 @@ void Settings::save() {
   load();
   if (!readable_) return;
   pending_ = {};
+  forgotten_.clear();
   QSaveFile file(path());
   if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(values_).toJson()) < 0 || !file.commit()) {
     emit problem(tr("Settings file: %1").arg(file.errorString()));
@@ -351,27 +371,97 @@ QString Settings::addTool(const QString& name, const QString& command) {
   return {};
 }
 
-QStringList Settings::redactPatterns() const {
-  QStringList result;
-  for (const auto& glob : value("redactPatterns", QJsonArray()).toArray()) result.append(glob.toString());
-  return result;
+void Settings::setRedact(bool on) {
+  set("redact", on);
+  if (on) keepRedactRules();
 }
 
-QString Settings::addRedactPattern(const QString& glob) {
-  const auto added = glob.trimmed();
-  if (added.isEmpty()) return tr("Pattern missing");
-  if (added.contains(QRegularExpression(R"(\s)"))) return tr("A pattern matches one word, without spaces");
-  auto list = redactPatterns();
-  if (list.contains(added)) return tr("There is a pattern %1").arg(added);
-  set("redactPatterns", QJsonArray::fromStringList(list << added));
+QString Settings::redactWith() const {
+  const auto with = value("redactWith", redactModel() == "none" ? "patterns" : "model").toString();
+  return with == "patterns" ? with : "model";
+}
+
+void Settings::loadRules() {
+  QList<RedactRule> next;
+  rulesReadable_ = true;
+  QFile file(rulesPath());
+  if (!file.exists()) {
+    next = stockRules();
+    // What older versions kept in the settings file.
+    for (const auto& glob : value("redactPatterns", QJsonArray()).toArray()) next.append({glob.toString(), "glob", glob.toString()});
+  } else {
+    QJsonParseError error{};
+    const auto document = file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll(), &error) : QJsonDocument();
+    if (!document["rules"].isArray()) {
+      // Never write over a file the user is part way through editing.
+      rulesReadable_ = false;
+      const auto why = !file.isOpen() ? file.errorString() : error.error != QJsonParseError::NoError ? error.errorString() : tr("no list of rules");
+      emit problem(tr("Redaction rules file: %1").arg(why));
+      next = rules_.isEmpty() ? stockRules() : rules_;
+    } else {
+      next = ::redactRules(document["rules"].toArray());
+    }
+  }
+  if (next == rules_) return;
+  rules_ = next;
+  emit changed();
+}
+
+QString Settings::saveRules(const QList<RedactRule>& rules) {
+  if (!rulesReadable_) return tr("The redaction rules file needs mending first");
+  const bool first = !QFile::exists(rulesPath());
+  QSaveFile file(rulesPath());
+  if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(QJsonObject{{"rules", redactRulesJson(rules)}}).toJson()) < 0 || !file.commit()) {
+    return tr("Redaction rules file: %1").arg(file.errorString());
+  }
+  if (first) forget("redactPatterns");
+  if (rules != rules_) {
+    rules_ = rules;
+    emit changed();
+  }
   return {};
 }
 
-void Settings::removeRedactPattern(int index) {
-  auto list = redactPatterns();
-  if (index < 0 || index >= list.size()) return;
+void Settings::keepRedactRules() {
+  if (QFile::exists(rulesPath())) return;
+  if (const auto wrong = saveRules(rules_); !wrong.isEmpty()) emit problem(wrong);
+}
+
+QString Settings::problemWith(const RedactRule& rule) const {
+  if (rule.name.trimmed().isEmpty()) return tr("Name missing");
+  if (rule.pattern.trimmed().isEmpty()) return tr("Pattern missing");
+  if (rule.kind == "glob") return rule.pattern.trimmed().contains(QRegularExpression(R"(\s)")) ? tr("A glob matches one word, without spaces") : QString();
+  if (rule.kind != "regex") return tr("Unknown kind of rule: %1").arg(rule.kind);
+  const QRegularExpression pattern(rule.pattern);
+  return pattern.isValid() ? QString() : tr("Regular expression: %1").arg(pattern.errorString());
+}
+
+QString Settings::addRedactRule(const RedactRule& rule) {
+  if (const auto wrong = problemWith(rule); !wrong.isEmpty()) return wrong;
+  return saveRules(QList(rules_) << rule);
+}
+
+QString Settings::changeRedactRule(int index, const RedactRule& rule) {
+  if (index < 0 || index >= rules_.size()) return tr("No such rule");
+  if (const auto wrong = problemWith(rule); !wrong.isEmpty()) return wrong;
+  auto list = rules_;
+  list[index] = rule;
+  return saveRules(list);
+}
+
+QString Settings::removeRedactRule(int index) {
+  if (index < 0 || index >= rules_.size()) return tr("No such rule");
+  auto list = rules_;
   list.removeAt(index);
-  set("redactPatterns", QJsonArray::fromStringList(list));
+  return saveRules(list);
+}
+
+QString Settings::restoreRedactRules() {
+  auto list = stockRules();
+  for (const auto& rule : rules_) {
+    if (std::none_of(list.begin(), list.end(), [&](const RedactRule& stock) { return stock.name == rule.name; })) list.append(rule);
+  }
+  return saveRules(list);
 }
 
 void Settings::removeTool(int index) {

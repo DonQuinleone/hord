@@ -4,6 +4,7 @@
 #include <QKeySequence>
 #include <QUrl>
 
+#include "app/localmodel.h"
 #include "app/settings.h"
 #include "app/workspace.h"
 
@@ -32,6 +33,7 @@ QList<Preferences::Option> closings(const Settings* settings, const char* action
 Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* parent) : QObject(parent), settings_(settings) {
   connect(settings, &Settings::changed, this, &Preferences::changed);
   connect(settings, &Settings::keysChanged, this, &Preferences::changed);
+  connect(settings->localModel(), &LocalModel::changed, this, &Preferences::changed);
   connect(workspace, &Workspace::toolsChanged, this, &Preferences::changed);
   connect(workspace, &Workspace::hostsChanged, this, &Preferences::changed);
 
@@ -54,6 +56,7 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
     };
   };
   const auto options = [](QList<Option> list) { return [=] { return list; }; };
+  auto* local = settings->localModel();
 
   pages_ = {
       {"general",
@@ -292,18 +295,99 @@ Preferences::Preferences(Settings* settings, Workspace* workspace, QObject* pare
             .kind = Switch,
             .get = [=] { return settings->redact(); },
             .set = [=](const QVariant& value) { settings->setRedact(value.toBool()); }},
-           {.id = "redact-patterns",
-            .title = tr("Also hide words like"),
+           {.id = "redact-with",
+            .title = tr("Look for secrets with"),
+            .kind = Choice,
+            .get = [=] { return settings->redactWith(); },
+            .set = [=](const QVariant& value) { settings->setRedactWith(value.toString()); },
+            .options = options({{"patterns", tr("Rules only")}, {"model", tr("Rules and a local model")}}),
+            .applies = [=] { return settings->redact(); }},
+           {.id = "redact-model",
+            .title = tr("Local model"),
+            .kind = Choice,
+            .get = [=] { return local->chosen().isEmpty() ? settings->redactModel() : local->chosen(); },
+            .set = [=](const QVariant& value) { settings->setRedactModel(value.toString()); },
+            .options =
+                [=] {
+                  QList<Option> result;
+                  for (const auto& offer : LocalModel::offers()) {
+                    auto label = tr("%1, %2 GB").arg(offer.name, QString::number(double(offer.size) / 1e9, 'f', 1));
+                    if (offer.id == LocalModel::recommended()) label += " " + tr("(recommended)");
+                    if (local->downloading() == offer.id) label += ", " + tr("downloading %1%").arg(local->progress());
+                    else if (local->downloaded(offer.id)) label += ", " + tr("downloaded");
+                    result.append({offer.id, label});
+                  }
+                  result.append({"ollama", tr("Ollama's smallest, when it is running")});
+                  // One named by hand in settings.json.
+                  if (const auto name = settings->redactModel(); local->chosen().isEmpty() && name != "ollama") result.append({name, tr("Ollama's %1").arg(name)});
+                  return result;
+                },
+            .applies = [=] { return settings->redact() && settings->redactWith() == "model"; }},
+           {.id = "download-model",
+            .title = tr("Download Model"),
+            .kind = Button,
+            .set = [=](const QVariant&) { local->download(local->chosen()); },
+            .applies =
+                [=] {
+                  return settings->redact() && settings->redactWith() == "model" && !local->chosen().isEmpty() && !local->downloaded(local->chosen()) &&
+                         local->downloading().isEmpty();
+                }},
+           {.id = "cancel-download",
+            .title = tr("Cancel Download"),
+            .kind = Button,
+            .set = [=](const QVariant&) { local->cancel(); },
+            .applies = [=] { return !local->downloading().isEmpty(); }},
+           {.id = "remove-model",
+            .title = tr("Remove Model"),
+            .kind = Button,
+            .set = [=](const QVariant&) { local->remove(local->chosen()); },
+            .applies =
+                [=] {
+                  return settings->redact() && settings->redactWith() == "model" && local->downloaded(local->chosen()) && local->downloading().isEmpty();
+                }},
+           {.id = "redact-rules",
+            .title = tr("Rules"),
             .kind = List,
             .rows =
                 [=] {
                   QList<Row> result;
-                  for (const auto& glob : settings->redactPatterns()) result.append({glob, {}});
+                  for (const auto& rule : settings->redactRules()) {
+                    const auto kind = rule.kind == "glob" ? tr("Glob") : tr("Regular expression");
+                    result.append({.name = rule.name, .detail = kind + " · " + rule.pattern, .values = {rule.kind, rule.name, rule.pattern}, .on = rule.enabled});
+                  }
                   return result;
                 },
-            .fields = {{tr("Pattern, such as *@example.com")}},
-            .add = [=](const QStringList& values) { return settings->addRedactPattern(values.value(0)); },
-            .remove = [=](int row) { settings->removeRedactPattern(row); },
+            .ways =
+                [=] {
+                  return QList<Way>{{"glob", tr("Glob"), {{tr("Name")}, {tr("Pattern, such as *@example.com")}}},
+                                    {"regex", tr("Regular expression"), {{tr("Name")}, {tr("Pattern")}}}};
+                },
+            .add = [=](const QStringList& values) { return settings->addRedactRule({values.value(1), values.value(0), values.value(2)}); },
+            .remove = [=](int row) { settings->removeRedactRule(row); },
+            .change =
+                [=](int row, const QStringList& values) {
+                  return settings->changeRedactRule(row, {values.value(1), values.value(0), values.value(2), settings->redactRules().value(row).enabled});
+                },
+            .enable =
+                [=](int row, bool on) {
+                  auto rule = settings->redactRules().value(row);
+                  rule.enabled = on;
+                  settings->changeRedactRule(row, rule);
+                },
+            .applies = [=] { return settings->redact(); }},
+           {.id = "restore-rules",
+            .title = tr("Restore Stock Rules"),
+            .kind = Button,
+            .set = [=](const QVariant&) { settings->restoreRedactRules(); },
+            .applies = [=] { return settings->redact(); }},
+           {.id = "rules-file",
+            .title = tr("Open Rules File"),
+            .kind = Button,
+            .set =
+                [=](const QVariant&) {
+                  settings->keepRedactRules();
+                  QDesktopServices::openUrl(QUrl::fromLocalFile(settings->rulesPath()));
+                },
             .applies = [=] { return settings->redact(); }},
        }},
       {"hosts",
@@ -439,7 +523,7 @@ QVariantList Preferences::described() const {
     for (const auto& item : page.items) {
       QStringList fields;
       for (const auto& field : item.fields) fields.append(field.title);
-      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"tab", item.tab}, {"beside", item.beside}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}, {"moves", bool(item.move)}});
+      items.append(QVariantMap{{"id", item.id}, {"title", item.title}, {"kind", item.kind}, {"tab", item.tab}, {"beside", item.beside}, {"least", item.least}, {"most", item.most}, {"step", item.step}, {"fields", fields}, {"chooses", bool(item.options)}, {"removes", bool(item.remove)}, {"moves", bool(item.move)}, {"changes", bool(item.change)}, {"enables", bool(item.enable)}});
     }
     QVariantList tabs;
     for (const auto& tab : page.tabs) tabs.append(QVariantMap{{"id", tab.value}, {"title", tab.label}});
@@ -477,7 +561,11 @@ QVariantList Preferences::options(const QString& id) const {
 QVariantList Preferences::rows(const QString& id) const {
   QVariantList result;
   if (const auto* item = find(id); item && item->rows) {
-    for (const auto& row : item->rows()) result.append(QVariantMap{{"name", row.name}, {"detail", row.detail}, {"icon", row.icon}});
+    for (const auto& row : item->rows()) {
+      QVariantMap map{{"name", row.name}, {"detail", row.detail}, {"icon", row.icon}, {"values", row.values}};
+      if (row.on) map["on"] = *row.on;
+      result.append(map);
+    }
   }
   return result;
 }
@@ -501,6 +589,15 @@ QString Preferences::add(const QString& id, const QStringList& values) {
 
 void Preferences::remove(const QString& id, int row) {
   if (const auto* item = find(id); item && item->remove) item->remove(row);
+}
+
+QString Preferences::change(const QString& id, int row, const QStringList& values) {
+  const auto* item = find(id);
+  return item && item->change ? item->change(row, values) : QString();
+}
+
+void Preferences::enable(const QString& id, int row, bool on) {
+  if (const auto* item = find(id); item && item->enable) item->enable(row, on);
 }
 
 void Preferences::move(const QString& id, int from, int to) {

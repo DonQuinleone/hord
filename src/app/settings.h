@@ -13,7 +13,10 @@
 
 #include "app/hosts.h"
 #include "app/keymap.h"
+#include "app/redact.h"
 #include "app/theme.h"
+
+class LocalModel;
 
 // One part of the status bar. "space" pushes what follows it to the right, and
 // "command" shows the first line that a command prints.
@@ -162,13 +165,26 @@ class Settings : public QObject {
   QString optionAsAlt() const { return value("optionAsAlt", "none").toString(); }
   void setOptionAsAlt(const QString& side) { set("optionAsAlt", side); }
   bool redact() const { return value("redact", false).toBool(); }
-  void setRedact(bool on) { set("redact", on); }
-  // Globs for more words to hide, such as *@example.com.
-  QStringList redactPatterns() const;
-  // The Ollama model that looks for what the patterns miss: none picks the
-  // smallest, and "none" asks no model.
+  void setRedact(bool on);
+  // "patterns" or "model", which also asks a local model what they missed.
+  QString redactWith() const;
+  void setRedactWith(const QString& with) { set("redactWith", with); }
+  // One of the models Hord offers, "ollama" for Ollama's smallest, or the name
+  // of one of Ollama's. None is the one recommended for this computer, or
+  // Ollama's smallest until that is downloaded.
   QString redactModel() const { return value("redactModel", "").toString(); }
   void setRedactModel(const QString& name) { set("redactModel", name); }
+  QString rulesPath() const { return directory() + "/redaction.json"; }
+  const QList<RedactRule>& redactRules() const { return rules_; }
+  // Writes the stock rules to the file of rules if there is none yet.
+  void keepRedactRules();
+  // These return what is wrong, or nothing.
+  QString addRedactRule(const RedactRule& rule);
+  QString changeRedactRule(int index, const RedactRule& rule);
+  QString removeRedactRule(int index);
+  // Puts the stock rules back as they were shipped, keeping the user's own.
+  QString restoreRedactRules();
+  LocalModel* localModel() const { return localModel_; }
   QList<HostSource> hostSources() const;
   QList<StatusPart> statusParts() const;
   QList<Macro> macros() const;
@@ -188,8 +204,6 @@ class Settings : public QObject {
   void removeMacro(int index);
   Q_INVOKABLE QString addTool(const QString& name, const QString& command);
   Q_INVOKABLE void removeTool(int index);
-  QString addRedactPattern(const QString& glob);
-  void removeRedactPattern(int index);
 
   // Every action with its label and its shortcuts in both modes.
   QVariantList shortcuts() const;
@@ -225,6 +239,10 @@ class Settings : public QObject {
  private:
   QJsonValue value(const QString& key, const QJsonValue& fallback) const;
   void set(const QString& key, const QJsonValue& value);
+  void forget(const QString& key);
+  void loadRules();
+  QString saveRules(const QList<RedactRule>& rules);
+  QString problemWith(const RedactRule& rule) const;
   QString closing(const QString& key, const QString& before) const;
   void setHostSources(const QList<HostSource>& sources);
   void setMacros(const QList<Macro>& macros);
@@ -237,6 +255,10 @@ class Settings : public QObject {
   QString preview_;
   // Changes that have yet to be saved.
   QJsonObject pending_;
+  QStringList forgotten_;
+  QList<RedactRule> rules_;
+  bool rulesReadable_ = true;
+  LocalModel* localModel_ = nullptr;
   bool readable_ = true;
   QTimer save_;
   Keymap keymap_;

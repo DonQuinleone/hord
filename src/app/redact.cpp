@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-#include <QJsonArray>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
@@ -19,37 +19,6 @@ using Spans = QList<std::pair<qsizetype, qsizetype>>;
 constexpr qsizetype kLongest = 8000;
 constexpr qsizetype kShortestSecret = 4;
 const QString kOllama = "http://localhost:11434";
-
-const QList<QRegularExpression>& patterns() {
-  // Where a pattern has groups, only the first that matched is hidden.
-  static const QList<QRegularExpression> list = [] {
-    QList<QRegularExpression> result;
-    for (const char* pattern : {
-             R"(-----BEGIN[A-Z ]* PRIVATE KEY-----\r?\n([\s\S]*?)(?:\r?\n-----END[A-Z ]* PRIVATE KEY-----|$))",
-             R"(\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z0-9]{16}\b)",
-             R"(\bgh[pousr]_[A-Za-z0-9]{36,}\b)",
-             R"(\bgithub_pat_[A-Za-z0-9_]{22,})",
-             R"(\bgl(?:pat|ptt|dt|rt|cbt|soat|ft|imt)-[A-Za-z0-9_-]{20,})",
-             R"(\bxox[abposr]-[A-Za-z0-9-]{10,})",
-             R"(hooks\.slack\.com/services/([A-Za-z0-9/]+))",
-             R"(\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,})",
-             R"(\bwhsec_[A-Za-z0-9]{24,})",
-             R"(\bsk-[A-Za-z0-9_-]{20,})",
-             R"(\bAIza[A-Za-z0-9_-]{35})",
-             R"(\bnpm_[A-Za-z0-9]{36})",
-             R"(\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*)",
-             R"(\b[A-Za-z][A-Za-z0-9+.-]*://[^\s:/@]+:([^\s/@]+)@)",
-             R"((?i)\b(?:proxy-)?authorization[ \t]*:[ \t]*(?:(?:bearer|basic|token|digest|negotiate)[ \t]+)?([^\s"']+))",
-             R"(\bBearer[ \t]+([A-Za-z0-9._~+/=-]{16,}))",
-             // Not := or ==, which are code.
-             R"re((?i)[A-Za-z0-9_.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key)[A-Za-z0-9_.-]*["']?[ \t]*(?:=(?!=)|:(?![=:]))[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"',;&]+)))re",
-         }) {
-      result.append(QRegularExpression(pattern));
-    }
-    return result;
-  }();
-  return list;
-}
 
 Redacted mask(const QString& text, Spans spans) {
   std::sort(spans.begin(), spans.end());
@@ -82,11 +51,54 @@ Redacted mask(const QString& text, Spans spans) {
 
 bool trimmable(QChar c) { return QStringLiteral("\"'`()<>[]{},;:.!?").contains(c); }
 
+const QJsonObject kFormat{
+    {"type", "object"},
+    {"properties", QJsonObject{{"secrets", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}}}},
+    {"required", QJsonArray{"secrets"}},
+};
+
+QString prompt(const QString& text) {
+  return "List every secret in the terminal output below: passwords, API keys, access tokens, private keys, session cookies and other "
+         "credentials. Copy each exactly as it appears, character for character. Asterisks are already hidden. Answer with "
+         "{\"secrets\": []} if there are none.\n\n" +
+         text;
+}
+
 }  // namespace
 
-Redacted redact(const QString& text, const QStringList& globs) {
+QList<RedactRule> redactRules(const QJsonArray& array) {
+  QList<RedactRule> result;
+  for (const auto& entry : array) {
+    const auto rule = entry.toObject();
+    result.append({rule["name"].toString(), rule["kind"].toString("regex"), rule["pattern"].toString(), rule["enabled"].toBool(true)});
+  }
+  return result;
+}
+
+QJsonArray redactRulesJson(const QList<RedactRule>& rules) {
+  QJsonArray result;
+  for (const auto& rule : rules) result.append(QJsonObject{{"name", rule.name}, {"kind", rule.kind}, {"pattern", rule.pattern}, {"enabled", rule.enabled}});
+  return result;
+}
+
+const QList<RedactRule>& stockRules() {
+  static const QList<RedactRule> rules = [] {
+    QFile file(":/redaction.json");
+    if (!file.open(QIODevice::ReadOnly)) return QList<RedactRule>();
+    return redactRules(QJsonDocument::fromJson(file.readAll())["rules"].toArray());
+  }();
+  return rules;
+}
+
+Redacted redact(const QString& text, const QList<RedactRule>& rules) {
+  QList<QRegularExpression> patterns, wild;
+  for (const auto& rule : rules) {
+    if (!rule.enabled || rule.pattern.trimmed().isEmpty()) continue;
+    if (rule.kind == "glob") wild.append(QRegularExpression::fromWildcard(rule.pattern.trimmed(), Qt::CaseInsensitive, QRegularExpression::NonPathWildcardConversion));
+    else if (QRegularExpression pattern(rule.pattern); pattern.isValid()) patterns.append(pattern);
+  }
   Spans spans;
-  for (const auto& pattern : patterns()) {
+  for (const auto& pattern : patterns) {
     for (auto it = pattern.globalMatch(text); it.hasNext();) {
       const auto match = it.next();
       int group = 0;
@@ -98,10 +110,6 @@ Redacted redact(const QString& text, const QStringList& globs) {
       }
       if (match.capturedLength(group) > 0) spans.append({match.capturedStart(group), match.capturedEnd(group)});
     }
-  }
-  QList<QRegularExpression> wild;
-  for (const auto& glob : globs) {
-    if (!glob.trimmed().isEmpty()) wild.append(QRegularExpression::fromWildcard(glob.trimmed(), Qt::CaseInsensitive, QRegularExpression::NonPathWildcardConversion));
   }
   if (!wild.isEmpty()) {
     static const QRegularExpression word(R"(\S+)");
@@ -145,15 +153,16 @@ Redactor::~Redactor() {
 
 bool Redactor::asks(const QString& text) { return text.size() <= kLongest; }
 
-void Redactor::redact(const QString& text, const QStringList& globs, const QString& model, std::function<void(const Redacted&)> done) {
+void Redactor::redact(const QString& text, const QList<RedactRule>& rules, const RedactModel& model, std::function<void(const Redacted&)> done) {
   done_ = nullptr;
   finish({});
-  pending_ = ::redact(text, globs);
+  pending_ = ::redact(text, rules);
   done_ = std::move(done);
-  if (!asks(text) || model == "none") return finish(pending_);
+  if (!asks(text) || !model.asks()) return finish(pending_);
   if (!network_) network_ = new QNetworkAccessManager(this);
   deadline_.start(kPatience);
-  if (!model.isEmpty()) return ask(model);
+  if (model.server.isValid()) return ask(model);
+  if (!model.ollama.isEmpty()) return ask(model.ollama);
   if (!found_.isEmpty()) return ask(found_);
 
   reply_ = network_->get(QNetworkRequest(QUrl(kOllama + "/api/tags")));
@@ -179,32 +188,44 @@ void Redactor::redact(const QString& text, const QStringList& globs, const QStri
 }
 
 void Redactor::ask(const QString& model) {
-  static const QJsonObject format{
-      {"type", "object"},
-      {"properties", QJsonObject{{"secrets", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "string"}}}}}}},
-      {"required", QJsonArray{"secrets"}},
-  };
   const QJsonObject body{
       {"model", model},
       {"stream", false},
-      {"format", format},
+      {"format", kFormat},
       {"options", QJsonObject{{"temperature", 0}}},
-      {"prompt", "List every secret in the terminal output below: passwords, API keys, access tokens, private keys, session cookies and other "
-                 "credentials. Copy each exactly as it appears, character for character. Asterisks are already hidden. Answer with "
-                 "{\"secrets\": []} if there are none.\n\n" +
-                     pending_.text},
+      {"prompt", prompt(pending_.text)},
   };
   QNetworkRequest request(QUrl(kOllama + "/api/generate"));
   request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
   reply_ = network_->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
-  connect(reply_, &QNetworkReply::finished, this, [this, model, reply = reply_.data()] {
+  listen([](const QJsonDocument& answer) { return answer["response"].toString(); },
+         [this, model] {
+           // The model may have been removed since.
+           if (model == found_) found_.clear();
+         });
+}
+
+void Redactor::ask(const RedactModel& model) {
+  const QJsonObject body{
+      {"messages", QJsonArray{QJsonObject{{"role", "user"}, {"content", prompt(pending_.text)}}}},
+      {"temperature", 0},
+      {"response_format", QJsonObject{{"type", "json_schema"}, {"json_schema", QJsonObject{{"name", "secrets"}, {"schema", kFormat}}}}},
+  };
+  QNetworkRequest request(model.server.resolved(QUrl("/v1/chat/completions")));
+  request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+  if (!model.key.isEmpty()) request.setRawHeader("Authorization", "Bearer " + model.key);
+  reply_ = network_->post(request, QJsonDocument(body).toJson(QJsonDocument::Compact));
+  listen([](const QJsonDocument& answer) { return answer["choices"][0]["message"]["content"].toString(); });
+}
+
+void Redactor::listen(const std::function<QString(const QJsonDocument&)>& content, const std::function<void()>& failed) {
+  connect(reply_, &QNetworkReply::finished, this, [this, content, failed, reply = reply_.data()] {
     reply->deleteLater();
     if (reply->error() != QNetworkReply::NoError) {
-      // The model may have been removed since.
-      if (model == found_) found_.clear();
+      if (failed) failed();
       return finish(pending_);
     }
-    const auto answer = QJsonDocument::fromJson(QJsonDocument::fromJson(reply->readAll())["response"].toString().toUtf8());
+    const auto answer = QJsonDocument::fromJson(content(QJsonDocument::fromJson(reply->readAll())).toUtf8());
     QStringList secrets;
     for (const auto& secret : answer["secrets"].toArray()) secrets.append(secret.toString());
     finish(::redact(pending_, secrets));
