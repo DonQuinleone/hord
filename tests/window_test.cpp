@@ -144,6 +144,7 @@ class WindowTest : public QObject {
     writeFile(bin + "/claude", "#!/bin/sh\nprintf 'Working\\r\\n'; read -r line; sleep 0.3; printf '\\a> '; read -r line\n", true);
     qputenv("SHELL", (bin + "/shell").toUtf8());
     // Where /bin/sh is bash, readline brackets pastes, so none would need asking about.
+    qunsetenv("INPUTRC");
     writeFile(home_.path() + "/.inputrc", "set enable-bracketed-paste off\n");
     writeFile(bin + "/ansible-inventory",
               R"json(#!/bin/sh
@@ -1674,8 +1675,6 @@ stty sane
     QTRY_COMPARE(app.cursor(), 9);
     for (int i = 0; i < 4; ++i) app.key(Qt::Key_Backspace);
     QTRY_VERIFY(app.atPrompt());
-    // This shell would run each line as it arrived.
-    app.run("bind 'set enable-bracketed-paste off'");
     run("Two lines");
     QTRY_VERIFY(app.message().contains("nothing was typed"));
     QVERIFY(app.atPrompt());
