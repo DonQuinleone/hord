@@ -1157,7 +1157,11 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QMimeData dropped;
     dropped.setText("dropped");
     const auto at = app.view->mapToScene({app.view->width() / 2, app.view->height() / 2});
-    QDragEnterEvent enter(at, Qt::CopyAction, &dropped, Qt::LeftButton, {});
+    // The Qt in Debian only has the constructor that newer ones deprecate.
+    QT_WARNING_PUSH
+    QT_WARNING_DISABLE_DEPRECATED
+    QDragEnterEvent enter(at.toPoint(), Qt::CopyAction, &dropped, Qt::LeftButton, {});
+    QT_WARNING_POP
     QCoreApplication::sendEvent(app.window, &enter);
     QVERIFY(enter.isAccepted());
     QDropEvent drop(at, Qt::CopyAction, &dropped, Qt::LeftButton, {});
