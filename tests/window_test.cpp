@@ -1576,9 +1576,13 @@ echo '{"_meta": {"hostvars": {}}, "webservers": {"hosts": ["web2.example.com", "
     QCOMPARE(path(home + "x/project"), home + "x/project");
     QCOMPARE(path("/etc/ansible"), "/etc/ansible");
     // A desktop's dialog names the real folder where home is a link to it.
+    QVERIFY(QDir().mkpath(home + "/project"));
     QVERIFY(QFile::link(home, home + "/link"));
     qputenv("HOME", (home + "/link").toUtf8());
     QCOMPARE(path(home + "/project"), "~/project");
+    // And can reach it through another link, as macOS does its temporary folders.
+    QVERIFY(QFile::link(home, home + "/alias"));
+    QCOMPARE(path(home + "/alias/project"), "~/project");
   }
 
   void focusesAddAfterAddingOne() {

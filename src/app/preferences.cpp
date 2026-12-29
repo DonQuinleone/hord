@@ -2,6 +2,7 @@
 
 #include <QDesktopServices>
 #include <QDir>
+#include <QFileInfo>
 #include <QKeySequence>
 #include <QUrl>
 
@@ -607,10 +608,13 @@ void Preferences::move(const QString& id, int from, int to) {
 
 QString Preferences::homeRelative(const QUrl& url) {
   const auto path = QDir::cleanPath(url.toLocalFile());
-  // A desktop's dialog can name the real folder where home is a link to it.
-  for (const auto& home : {QDir::cleanPath(QDir::homePath()), QDir(QDir::homePath()).canonicalPath()}) {
-    if (path == home) return "~";
-    if (path.startsWith(home + '/')) return "~" + path.mid(home.size());
+  const auto home = QDir::cleanPath(QDir::homePath());
+  // A desktop's dialog can name the real folder where home, or a folder above it, is a link.
+  const std::pair<QString, QString> forms[] = {{path, home}, {QFileInfo(path).canonicalFilePath(), QDir(home).canonicalPath()}};
+  for (const auto& [file, root] : forms) {
+    if (file.isEmpty() || root.isEmpty()) continue;
+    if (file == root) return "~";
+    if (file.startsWith(root + '/')) return "~" + file.mid(root.size());
   }
   return path;
 }
